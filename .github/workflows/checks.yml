@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [development, main]
   push:
-    branches: ['feature/**']
+    branches: ['feature/**', 'fix/**']
 jobs:
   check:
     runs-on: ubuntu-latest
