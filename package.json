@@ -1,7 +1,7 @@
 {
   "name": "tenisshore",
   "license": "UNLICENSED",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "main": "expo-router/entry",
   "dependencies": {
     "expo": "~55.0.32",
@@ -40,11 +40,12 @@
     "start": "expo start --dev-client",
     "android": "expo run:android",
     "typecheck": "tsc --noEmit",
-    "test": "npm run test:unit && npm run test:ui",
+    "test": "npm run test:unit && npm run test:ui && npm run test:apk",
     "lint": "eslint .",
     "build:apk": "eas build --platform android --profile preview",
     "test:unit": "node --experimental-strip-types --test --test-isolation=none tests/*.test.ts",
-    "test:ui": "jest --runInBand"
+    "test:ui": "jest --runInBand",
+    "test:apk": "python3 -m unittest discover -s tests -p test_apk_abis.py"
   },
   "private": true,
   "type": "module",

@@ -2,6 +2,14 @@
 
 Catálogo Android para un gestor de ventas de tenis. Desarrollado con Expo SDK 55, React Native y TypeScript. Datos y fotos locales, sin servidor ni API de IA de pago.
 
+## Compatibilidad Android
+
+Desde la versión 0.1.3, la APK de prueba incluye ARM de 32 bits (`armeabi-v7a`) y de 64 bits (`arm64-v8a`) en un mismo archivo, para Android 7 / API 24 o posterior. Un procesador de 64 bits puede llevar Android de 32 bits; el modelo de CPU por sí solo no determina qué APK puede instalarse.
+
+Los archivos se nombran `tenisshore-0.1.3-arm-universal.apk` y `tenisshore-0.1.3-arm-universal.zip`, usando la versión de `app.json`. Antes de adjuntarlos, el empaquetado verifica el JavaScript integrado, los encabezados ELF y las bibliotecas de ambas arquitecturas. El CI también verifica la firma de la APK.
+
+La compatibilidad por arquitectura no evita errores por falta de almacenamiento o una firma anterior distinta. Si Android no instala la app, comprobar el mensaje exacto y el espacio libre. No desinstalar una app con catálogo sin exportar antes una copia.
+
 ## Funciones
 
 - Crear y editar modelos con código único, marca, foto, precio en USD y tallas exactas.
