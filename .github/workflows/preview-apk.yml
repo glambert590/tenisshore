@@ -2,7 +2,7 @@ name: APK de prueba
 
 on:
   push:
-    branches: [feature/tenisshore-v1]
+    branches: ['feature/**', 'fix/**']
     paths:
       - .github/workflows/preview-apk.yml
       - 'app/**'
@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/feature/tenisshore-v1'
+    if: startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/fix/')
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -48,7 +48,9 @@ jobs:
       - run: npx expo prebuild --platform android --no-install
       - name: Build standalone APK and native tests
         working-directory: android
-        run: ./gradlew :tenisshore-native:testDebugUnitTest :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a
+        run: ./gradlew :tenisshore-native:testDebugUnitTest :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=armeabi-v7a,arm64-v8a
+      - name: Verify APK signature
+        run: '"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify android/app/build/outputs/apk/release/app-release.apk'
       - name: Prepare download
         id: download
         run: node scripts/prepare-apk.mjs
