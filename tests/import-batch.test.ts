@@ -121,3 +121,34 @@ test("photo imports suggest a single brand from OCR and leave conflicting names 
   assert.equal(drafts.filter((d) => d.patch.brand).length, 1);
   assert.ok(drafts.every((d) => !d.reviewed));
 });
+
+test("confirmed brands extend OCR and photo matching without using the product code as a brand clue", async () => {
+  const { repo, ports } = setup(4);
+  await repo.init();
+  const product = {
+    code: "71.0", brand: "Línea Norte", photoPath: "photos/confirmed.jpg",
+    thumbnailPath: null, availableSizes: [], availabilityKnown: false,
+    priceCents: null, updatedAt: null,
+  };
+  ports.listCatalog = async () => [product];
+  ports.referenceUri = (p) => p.photoPath;
+  const reference = Array.from({ length: 768 }, (_, i) => i % 251);
+  ports.photoSignature = async (uri) => ({
+    aspect: 0.8,
+    pixels: uri.endsWith("-0") || uri.endsWith("-2") ? reference.map((p) => 255 - p) : reference,
+  });
+  const recognize = ports.recognize;
+  ports.recognize = async (uri) => {
+    const ocr = await recognize(uri);
+    if (uri.endsWith("-2")) ocr.tokens[0].text += " LINEA NORTE";
+    if (uri.endsWith("-3")) ocr.tokens[0].text += " NIKE";
+    return ocr;
+  };
+  await pickAndImportImages("card", ports);
+  const byCode = new Map((await repo.listDrafts()).map((draft) => [draft.patch.code, draft]));
+  assert.equal(byCode.get("71.0")?.patch.brand, undefined);
+  assert.equal(byCode.get("71.1")?.patch.brand, "Línea Norte");
+  assert.equal(byCode.get("71.2")?.patch.brand, "Línea Norte");
+  assert.equal(byCode.get("71.3")?.patch.brand, undefined);
+  assert.ok([...byCode.values()].every((d) => !d.reviewed));
+});
