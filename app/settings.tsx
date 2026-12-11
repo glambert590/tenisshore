@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Alert, Text } from "react-native";
+import { Alert, Linking, Text } from "react-native";
 import * as Picker from "expo-document-picker";
 import * as Sharing from "expo-sharing";
+import config from "../app.json";
 import { useCatalog } from "../src/data/context";
 import { exportBackup, restoreBackup } from "../src/services/backup";
 import {
@@ -11,9 +12,50 @@ import {
   reportError,
   styles,
 } from "../src/components/ui";
+const releases = "https://github.com/glambert590/tenisshore/releases";
+const version = config.expo.version;
+
+function newerVersion(tag: string) {
+  if (!/^v?\d+\.\d+\.\d+$/.test(tag)) return false;
+  const current = version.split(".").map(Number);
+  const next = tag.replace(/^v/, "").split(".").map(Number);
+  const difference = next.map((part, index) => part - current[index]).find((part) => part !== 0);
+  return (difference ?? 0) > 0;
+}
+
 export default function SettingsScreen() {
   const repo = useCatalog();
   const [busy, setBusy] = useState(false);
+  async function checkUpdate() {
+    setBusy(true);
+    try {
+      const response = await fetch(
+        "https://api.github.com/repos/glambert590/tenisshore/releases/latest",
+        { signal: AbortSignal.timeout(10000) },
+      );
+      if (response.status === 404) {
+        Alert.alert("Actualizaciones", "Todavía no hay una versión pública disponible.");
+        return;
+      }
+      if (!response.ok) throw new Error("No se pudo consultar GitHub.");
+      const release: { tag_name: string; assets: { name: string }[] } = await response.json();
+      if (!newerVersion(release.tag_name)) {
+        Alert.alert("Actualizaciones", "Tu versión está al día.");
+        return;
+      }
+      if (!release.assets.some((asset) => asset.name.endsWith(".apk"))) {
+        Alert.alert("Actualizaciones", "La versión nueva aún no tiene un APK publicado.");
+        return;
+      }
+      if (await confirm("Actualización disponible", `La versión ${release.tag_name} está lista. ¿Abrir la descarga?`)) {
+        await Linking.openURL(`${releases}/tag/${release.tag_name}`);
+      }
+    } catch (error) {
+      reportError(error);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function backup() {
     setBusy(true);
     try {
@@ -64,7 +106,10 @@ export default function SettingsScreen() {
   }
   return (
     <Screen>
-      <Text style={styles.title}>Protege tu catálogo</Text>
+      <Text style={styles.title}>Ajustes</Text>
+      <Text style={styles.label}>Versión {version}</Text>
+      <Button title="Buscar actualización" onPress={checkUpdate} disabled={busy} />
+      <Text style={styles.label}>Copias de seguridad</Text>
       <Text style={styles.subtitle}>
         Los datos están en este teléfono. Guarda una copia fuera de la app antes
         de cambiar de teléfono o desinstalarla.

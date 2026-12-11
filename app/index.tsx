@@ -113,11 +113,11 @@ export default function CatalogScreen() {
               </View>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Copias de seguridad"
+                accessibilityLabel="Ajustes"
                 onPress={() => router.push("/settings")}
                 style={home.utility}
               >
-                <Text style={home.utilityText}>Copias</Text>
+                <Text style={home.utilityText}>Ajustes</Text>
               </Pressable>
             </View>
             <View style={home.metrics}>
