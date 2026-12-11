@@ -189,7 +189,14 @@ export function validateProduct(p: Product): Product {
       !Number.isFinite(Date.parse(p.updatedAt)))
   )
     throw new Error("Fecha inválida.");
-  for (const path of [p.photoPath, p.thumbnailPath]) {
+  if (
+    p.extraPhotoPaths !== undefined &&
+    (!Array.isArray(p.extraPhotoPaths) ||
+      p.extraPhotoPaths.some((path) => typeof path !== "string") ||
+      new Set(p.extraPhotoPaths).size !== p.extraPhotoPaths.length)
+  )
+    throw new Error("Fotos adicionales inválidas.");
+  for (const path of [p.photoPath, p.thumbnailPath, ...(p.extraPhotoPaths ?? [])]) {
     if (
       path !== null &&
       (typeof path !== "string" ||
@@ -205,11 +212,11 @@ export function validateBackup(value: unknown): BackupManifest {
     !value ||
     typeof value !== "object" ||
     !("version" in value) ||
-    value.version !== 1 ||
+    (value.version !== 1 && value.version !== 2) ||
     !("products" in value) ||
     !Array.isArray(value.products)
   )
-    throw new Error("Copia incompatible. Se necesita formato versión 1.");
+    throw new Error("Copia incompatible. Se necesita formato versión 1 o 2.");
   const seen = new Set<string>();
   const products = value.products.map((raw) => {
     if (!raw || typeof raw !== "object") throw new Error("Producto inválido.");
@@ -218,5 +225,5 @@ export function validateBackup(value: unknown): BackupManifest {
     seen.add(p.code);
     return p;
   });
-  return { version: 1, products };
+  return { version: value.version, products };
 }

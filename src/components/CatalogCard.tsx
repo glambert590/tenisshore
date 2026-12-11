@@ -73,6 +73,9 @@ export function CatalogCard({
           )}
         </View>
         <View style={card.body}>
+          {!!product.extraPhotoPaths?.length && (
+            <Text style={card.code}>+{product.extraPhotoPaths.length} fotos</Text>
+          )}
           <Text style={card.brand} numberOfLines={1}>
             {product.brand ?? "Marca pendiente"}
           </Text>

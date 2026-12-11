@@ -26,6 +26,9 @@ import {
   styles,
 } from "../src/components/ui";
 
+import { ProductGallery } from "../src/components/ProductGallery";
+import { chooseGalleryPhotos, withGalleryPhotos } from "../src/services/gallery";
+
 export default function ImportsScreen() {
   const repo = useCatalog();
   const [drafts, setDrafts] = useState<ImportDraft[]>([]),
@@ -98,6 +101,32 @@ export default function ImportsScreen() {
         reviewed: false,
       });
       setCrop(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function addExtraPhotos() {
+    if (!active || active.kind !== "card") return;
+    const draft = active;
+    setBusy(true);
+    try {
+      const uris = await chooseGalleryPhotos();
+      if (!uris.length) return;
+      const updated = await withGalleryPhotos(uris, async (paths) => {
+        const next = {
+          ...draft,
+          patch: {
+            ...draft.patch,
+            extraPhotoPaths: [...(draft.patch.extraPhotoPaths ?? []), ...paths],
+          },
+          reviewed: false,
+        };
+        await repo.saveDraft(next);
+        return next;
+      });
+      setDrafts((old) => old.map((d) => d.id === updated.id ? updated : d));
+    } catch (error) {
+      reportError(error);
     } finally {
       setBusy(false);
     }
@@ -270,6 +299,12 @@ export default function ImportsScreen() {
                   onCancel={() => setCrop(false)}
                 />
               )}
+            </>
+          )}
+          {active.kind === "card" && (
+            <>
+              <ProductGallery uris={(active.patch.extraPhotoPaths ?? []).map((path) => photoUri(path)!)} />
+              <Button title="Añadir fotos adicionales" secondary onPress={addExtraPhotos} disabled={busy} />
             </>
           )}
           {!busy &&
