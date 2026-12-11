@@ -16,7 +16,7 @@ import {
   editDraftBrand,
 } from "../src/domain/draft";
 import { proposeTable } from "../src/domain/table";
-import { keepImage, rootUri, savePhoto } from "../src/services/files";
+import { keepImage, photoUri, rootUri, savePhoto } from "../src/services/files";
 import { ImageCorners } from "../src/components/ImageCorners";
 import { TableEditor } from "../src/components/TableEditor";
 import {
@@ -49,6 +49,9 @@ export default function ImportsScreen() {
           pick: (options) => Picker.launchImageLibraryAsync(options),
           keepImage: (asset) => keepImage(asset.uri, asset.width, asset.height),
           recognize: (uri) => nativeApi().recognize(uri),
+          listCatalog: () => repo.list(),
+          photoSignature: (uri) => nativeApi().photoSignature(uri),
+          referenceUri: (product) => photoUri(product.thumbnailPath ?? product.photoPath),
           makeId: () => uuid.v4(),
           saveDraft: (draft) => repo.saveDraft(draft),
           onDraft: (draft) => {
