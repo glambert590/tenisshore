@@ -16,8 +16,8 @@ import {
   editDraftBrand,
 } from "../src/domain/draft";
 import { proposeTable } from "../src/domain/table";
-import { keepImage, rootUri, savePhoto } from "../src/services/files";
-import { ImageCorners } from "../src/components/ImageCorners";
+import { keepImage, photoUri, rootUri, savePhoto } from "../src/services/files";
+import { ImageCropper } from "../src/components/ImageCropper";
 import { TableEditor } from "../src/components/TableEditor";
 import {
   Button,
@@ -86,7 +86,7 @@ export default function ImportsScreen() {
       };
     }, [repo]),
   );
-  async function applyCrop(uri: string, width: number, height: number) {
+  async function applyCrop(uri: string) {
     if (!active) return;
     setBusy(true);
     try {
@@ -241,7 +241,7 @@ export default function ImportsScreen() {
             {active.kind === "table" ? "Revisar tabla" : "Revisar ficha"}
           </Text>
           <Image
-            source={{ uri: active.imageUri }}
+            source={{ uri: photoUri(active.patch.photoPath ?? null) ?? active.imageUri }}
             style={{
               width: "100%",
               aspectRatio: active.ocr.width / Math.max(1, active.ocr.height),
@@ -256,22 +256,21 @@ export default function ImportsScreen() {
           </Text>
           <Button
             title={
-              crop
-                ? "Ocultar recorte"
-                : active.kind === "table"
-                  ? "Recortar / enderezar y volver a leer"
-                  : "Recortar foto para el catálogo"
+              active.kind === "table"
+                ? "Recortar y volver a leer"
+                : "Recortar foto para el catálogo"
             }
             secondary
-            onPress={() => setCrop(!crop)}
+            onPress={() => setCrop(true)}
             disabled={busy}
           />
           {crop && (
-            <ImageCorners
+            <ImageCropper
               uri={active.imageUri}
               width={active.ocr.width}
               height={active.ocr.height}
               onApply={applyCrop}
+              onCancel={() => setCrop(false)}
             />
           )}
           {!busy &&
