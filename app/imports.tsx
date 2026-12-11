@@ -47,6 +47,9 @@ export default function ImportsScreen() {
           pick: (options) => Picker.launchImageLibraryAsync(options),
           keepImage: (asset) => keepImage(asset.uri, asset.width, asset.height),
           recognize: (uri) => nativeApi().recognize(uri),
+          listCatalog: () => repo.list(),
+          photoSignature: (uri) => nativeApi().photoSignature(uri),
+          referenceUri: (product) => photoUri(product.thumbnailPath ?? product.photoPath),
           makeId: () => uuid.v4(),
           saveDraft: (draft) => repo.saveDraft(draft),
           onDraft: (draft) => {
@@ -331,7 +334,7 @@ function CardEditor({
         editable={!busy}
       />
       <Field
-        label="Marca (no se deduce del logo)"
+        label="Marca (revisa la sugerencia)"
         value={draft.patch.brand ?? ""}
         onChangeText={(brand) => onChange(editDraftBrand(draft, brand))}
         editable={!busy}

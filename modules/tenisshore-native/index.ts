@@ -3,6 +3,7 @@ import type { OcrResult } from "../../src/domain/types";
 
 export interface NativeApi {
   recognize(uri: string): Promise<OcrResult>;
+  photoSignature(uri: string): Promise<{ aspect: number; pixels: number[] }>;
   validateImage(uri: string): Promise<void>;
   rectify(
     uri: string,
