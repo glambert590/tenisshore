@@ -1,6 +1,60 @@
 import { parseCard } from "./catalog.ts";
 import { proposeTable } from "./table.ts";
-import type { ImportDraft, OcrResult } from "./types.ts";
+import type { ImportDraft, OcrResult, Product } from "./types.ts";
+
+const brands = [
+  "Nike", "Timberland", "Puma", "Vans", "Converse", "Balenciaga",
+  "New Balance", "Adidas",
+];
+
+function brandKey(value: string): string {
+  return value.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+export function suggestBrand(
+  text: string,
+  catalog: readonly Product[] = [],
+  photoBrands: readonly string[] = [],
+): string | undefined {
+  const names = new Map<string, string>();
+  for (const name of [...brands, ...catalog.flatMap((p) => p.brand ? [p.brand] : [])]) {
+    const key = brandKey(name);
+    if (key) names.set(key, name);
+  }
+  const words = ` ${brandKey(text)} `;
+  const matches = [...names.keys()].filter((key) => words.includes(` ${key} `));
+  // Prefer a longer stored name only when it accounts for every occurrence of the shorter name.
+  const textKeys = matches.filter((key) => {
+    let remainder = words;
+    for (const longer of matches) {
+      if (longer !== key && ` ${longer} `.includes(` ${key} `)) {
+        remainder = remainder.replaceAll(longer, " ");
+      }
+    }
+    return remainder.includes(` ${key} `);
+  });
+  const candidates = new Map(textKeys.map((key) => [key, names.get(key)!]));
+  for (const name of photoBrands) {
+    candidates.set(brandKey(name), name);
+  }
+  return candidates.size === 1 ? candidates.values().next().value : undefined;
+}
+
+export type PhotoSignature = { aspect: number; pixels: number[] };
+
+export function samePhoto(a: PhotoSignature, b: PhotoSignature): boolean {
+  if (Math.abs(Math.log(a.aspect / b.aspect)) > 0.03 ||
+      a.pixels.length !== 768 || b.pixels.length !== 768) return false;
+  let total = 0;
+  let different = 0;
+  for (let i = 0; i < a.pixels.length; i++) {
+    const delta = Math.abs(a.pixels[i] - b.pixels[i]);
+    total += delta;
+    if (delta > 24) different++;
+  }
+  return total / 768 <= 7 && different <= 38;
+}
 
 interface SelectedImage {
   uri: string;
@@ -17,6 +71,9 @@ export interface ImageImportPorts {
   }): Promise<{ canceled: boolean; assets: SelectedImage[] | null }>;
   keepImage(image: SelectedImage): Promise<string>;
   recognize(uri: string): Promise<OcrResult>;
+  listCatalog?(): Promise<Product[]>;
+  photoSignature?(uri: string): Promise<PhotoSignature>;
+  referenceUri?(product: Product): string | null;
   makeId(): string;
   saveDraft(draft: ImportDraft): Promise<void>;
   onDraft(draft: ImportDraft): void;
@@ -36,6 +93,24 @@ export async function pickAndImportImages(
   });
   if (selected.canceled || !selected.assets?.length)
     return { imported: 0, errors: [] };
+  const catalog = kind === "card" ? (await ports.listCatalog?.()) ?? [] : [];
+  let references: { brand: string; signature: PhotoSignature }[] | undefined;
+  async function matchingPhotoBrands(uri: string): Promise<string[]> {
+    const signatureFor = ports.photoSignature;
+    if (!signatureFor || !ports.referenceUri || !catalog.some((p) => p.brand && p.photoPath)) return [];
+    const signature = await signatureFor(uri).catch(() => null);
+    if (!signature) return [];
+    if (!references) {
+      references = [];
+      for (const product of catalog) {
+        const path = ports.referenceUri(product);
+        if (!product.brand || !path) continue;
+        const signature = await signatureFor(path).catch(() => null);
+        if (signature) references.push({ brand: product.brand, signature });
+      }
+    }
+    return references.filter((ref) => samePhoto(signature, ref.signature)).map((ref) => ref.brand);
+  }
   let imported = 0;
   const errors: string[] = [];
   // Keep only one full-resolution image in processing at a time, regardless of batch size.
@@ -48,7 +123,11 @@ export async function pickAndImportImages(
         kind === "table"
           ? proposeTable(ocr)
           : { columns: [], rows: [], cells: [] };
-      const fields = parseCard(ocr.tokens.map((t) => t.text).join(" "));
+      const text = ocr.tokens.map((t) => t.text).join(" ");
+      const fields = parseCard(text);
+      const brand = kind === "card"
+        ? suggestBrand(text, catalog, await matchingPhotoBrands(imageUri))
+        : undefined;
       const draft: ImportDraft = {
         id: ports.makeId(),
         kind,
@@ -57,6 +136,7 @@ export async function pickAndImportImages(
         ...proposal,
         patch: {
           code: kind === "card" ? (fields.code ?? "") : "",
+          ...(brand ? { brand } : {}),
           ...(kind === "card" && fields.priceCents !== null
             ? { priceCents: fields.priceCents }
             : {}),

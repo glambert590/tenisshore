@@ -66,6 +66,32 @@ export async function savePhoto(
   await FS.copyAsync({ from: thumb.uri, to: rootUri + thumbnailPath });
   return { photoPath, thumbnailPath };
 }
+export async function saveCatalogPhoto(uri: string): Promise<string> {
+  await ensureFolders();
+  const original = await manipulateAsync(uri, [], { format: SaveFormat.JPEG });
+  let reduced: Awaited<ReturnType<typeof manipulateAsync>> | undefined;
+  const path = `photos/${uuid.v4()}.jpg`;
+  try {
+    reduced = await manipulateAsync(
+      original.uri,
+      [{ resize: original.width >= original.height
+        ? { width: Math.min(1400, original.width) }
+        : { height: Math.min(1400, original.height) } }],
+      { compress: 0.86, format: SaveFormat.JPEG },
+    );
+    await FS.copyAsync({ from: reduced.uri, to: rootUri + path });
+    return path;
+  } catch (error) {
+    await removeFile(rootUri + path).catch(() => undefined);
+    throw error;
+  } finally {
+    await Promise.allSettled(
+      [original.uri, reduced?.uri].filter((file): file is string => Boolean(file) && file !== uri)
+        .map(removeFile),
+    );
+  }
+}
+
 export async function removeFile(uri: string): Promise<void> {
   await FS.deleteAsync(uri, { idempotent: true });
 }

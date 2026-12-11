@@ -131,7 +131,10 @@ export class CatalogRepository {
               `Hay dos fichas con datos distintos para ${code}. Conserva una o corrige ambas.`,
             );
         }
-        changes.set(code, { ...previous, ...patch, code });
+        const extras = previous?.extraPhotoPaths || patch.extraPhotoPaths
+          ? { extraPhotoPaths: [...new Set([...(previous?.extraPhotoPaths ?? []), ...(patch.extraPhotoPaths ?? [])])] }
+          : {};
+        changes.set(code, { ...previous, ...patch, ...extras, code });
       }
       await this.transaction(async () => {
         const products = new Map((await this.load()).map((p) => [p.code, p]));
@@ -150,6 +153,9 @@ export class CatalogRepository {
                   ([, value]) => value !== undefined,
                 ),
               ),
+              ...(patch.extraPhotoPaths && {
+                extraPhotoPaths: [...new Set([...(p.extraPhotoPaths ?? []), ...patch.extraPhotoPaths])],
+              }),
             };
           const ownRows = normalizedRows.filter((r) => r.code === code);
           const brands = new Set(

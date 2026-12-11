@@ -53,6 +53,19 @@ class TenisshoreModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("TenisshoreNative")
 
+    AsyncFunction("photoSignature") { uri: String ->
+      val source = bitmap(uri, 160)
+      try {
+        val small = Bitmap.createScaledBitmap(source, 16, 16, true)
+        try {
+          val pixels = IntArray(256)
+          small.getPixels(pixels, 0, 16, 0, 0, 16, 16)
+          mapOf("aspect" to source.width.toDouble() / source.height, "pixels" to
+            pixels.flatMap { listOf(Color.red(it), Color.green(it), Color.blue(it)) })
+        } finally { if (small !== source) small.recycle() }
+      } finally { source.recycle() }
+    }
+
     AsyncFunction("validateImage") { uri: String ->
       val file = localFile(uri)
       val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

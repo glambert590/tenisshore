@@ -2,7 +2,6 @@ import { useCallback, useState } from "react";
 import { Alert, Image, Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import * as Picker from "expo-image-picker";
-import * as FS from "expo-file-system/legacy";
 import { uuid } from "expo-modules-core";
 import { nativeApi } from "../modules/tenisshore-native";
 import { useCatalog } from "../src/data/context";
@@ -15,9 +14,8 @@ import {
   editDraftPrice,
   editDraftBrand,
 } from "../src/domain/draft";
-import { proposeTable } from "../src/domain/table";
-import { keepImage, rootUri, savePhoto } from "../src/services/files";
-import { ImageCorners } from "../src/components/ImageCorners";
+import { keepImage, photoUri, savePhoto } from "../src/services/files";
+import { ImageCropper } from "../src/components/ImageCropper";
 import { TableEditor } from "../src/components/TableEditor";
 import {
   Button,
@@ -27,6 +25,9 @@ import {
   reportError,
   styles,
 } from "../src/components/ui";
+
+import { ProductGallery } from "../src/components/ProductGallery";
+import { chooseGalleryPhotos, withGalleryPhotos } from "../src/services/gallery";
 
 export default function ImportsScreen() {
   const repo = useCatalog();
@@ -49,6 +50,9 @@ export default function ImportsScreen() {
           pick: (options) => Picker.launchImageLibraryAsync(options),
           keepImage: (asset) => keepImage(asset.uri, asset.width, asset.height),
           recognize: (uri) => nativeApi().recognize(uri),
+          listCatalog: () => repo.list(),
+          photoSignature: (uri) => nativeApi().photoSignature(uri),
+          referenceUri: (product) => photoUri(product.thumbnailPath ?? product.photoPath),
           makeId: () => uuid.v4(),
           saveDraft: (draft) => repo.saveDraft(draft),
           onDraft: (draft) => {
@@ -86,30 +90,43 @@ export default function ImportsScreen() {
       };
     }, [repo]),
   );
-  async function applyCrop(uri: string, width: number, height: number) {
-    if (!active) return;
+  async function applyCrop(uri: string) {
+    if (!active || active.kind !== "card") return;
     setBusy(true);
     try {
-      if (active.kind === "card") {
-        const photos = await savePhoto(uri);
-        update({
-          ...active,
-          patch: { ...active.patch, ...photos },
-          reviewed: false,
-        });
-      } else {
-        const dest = `${rootUri}imports/${uuid.v4()}.jpg`;
-        await FS.copyAsync({ from: uri, to: dest });
-        const ocr = await nativeApi().recognize(dest);
-        update({
-          ...active,
-          imageUri: dest,
-          ocr,
-          ...proposeTable(ocr),
-          reviewed: false,
-        });
-      }
+      const photos = await savePhoto(uri);
+      update({
+        ...active,
+        patch: { ...active.patch, ...photos },
+        reviewed: false,
+      });
       setCrop(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function addExtraPhotos() {
+    if (!active || active.kind !== "card") return;
+    const draft = active;
+    setBusy(true);
+    try {
+      const uris = await chooseGalleryPhotos();
+      if (!uris.length) return;
+      const updated = await withGalleryPhotos(uris, async (paths) => {
+        const next = {
+          ...draft,
+          patch: {
+            ...draft.patch,
+            extraPhotoPaths: [...(draft.patch.extraPhotoPaths ?? []), ...paths],
+          },
+          reviewed: false,
+        };
+        await repo.saveDraft(next);
+        return next;
+      });
+      setDrafts((old) => old.map((d) => d.id === updated.id ? updated : d));
+    } catch (error) {
+      reportError(error);
     } finally {
       setBusy(false);
     }
@@ -254,25 +271,41 @@ export default function ImportsScreen() {
             fragmentos · {active.ocr.width}×{active.ocr.height}. La lectura aún
             requiere revisión.
           </Text>
-          <Button
-            title={
-              crop
-                ? "Ocultar recorte"
-                : active.kind === "table"
-                  ? "Recortar / enderezar y volver a leer"
-                  : "Recortar foto para el catálogo"
-            }
-            secondary
-            onPress={() => setCrop(!crop)}
-            disabled={busy}
-          />
-          {crop && (
-            <ImageCorners
-              uri={active.imageUri}
-              width={active.ocr.width}
-              height={active.ocr.height}
-              onApply={applyCrop}
-            />
+          {active.kind === "card" && (
+            <>
+              {active.patch.photoPath && (
+                <>
+                  <Text style={styles.label}>Foto para el catálogo</Text>
+                  <Image
+                    source={{ uri: photoUri(active.patch.photoPath) ?? undefined }}
+                    style={{ width: "100%", height: 160 }}
+                    resizeMode="contain"
+                    accessibilityLabel="Foto recortada para el catálogo"
+                  />
+                </>
+              )}
+              <Button
+                title="Recortar foto para el catálogo"
+                secondary
+                onPress={() => setCrop(true)}
+                disabled={busy}
+              />
+              {crop && (
+                <ImageCropper
+                  uri={active.imageUri}
+                  width={active.ocr.width}
+                  height={active.ocr.height}
+                  onApply={applyCrop}
+                  onCancel={() => setCrop(false)}
+                />
+              )}
+            </>
+          )}
+          {active.kind === "card" && (
+            <>
+              <ProductGallery uris={(active.patch.extraPhotoPaths ?? []).map((path) => photoUri(path)!)} />
+              <Button title="Añadir fotos adicionales" secondary onPress={addExtraPhotos} disabled={busy} />
+            </>
           )}
           {!busy &&
             (active.kind === "table" ? (
@@ -336,7 +369,7 @@ function CardEditor({
         editable={!busy}
       />
       <Field
-        label="Marca (no se deduce del logo)"
+        label="Marca (revisa la sugerencia)"
         value={draft.patch.brand ?? ""}
         onChangeText={(brand) => onChange(editDraftBrand(draft, brand))}
         editable={!busy}
@@ -349,8 +382,8 @@ function CardEditor({
         editable={!busy}
       />
       <Text style={styles.note}>
-        Las tallas impresas en la ficha no sustituyen las de las tablas. Si no
-        recortas la imagen, se usará la ficha completa como foto.
+        El recorte solo cambia la foto del catálogo. Las tallas se actualizan
+        desde las tablas.
       </Text>
       <Button
         title={

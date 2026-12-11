@@ -5,6 +5,8 @@ import * as Picker from "expo-image-picker";
 import { useCatalog } from "../src/data/context";
 import { blankProduct, normalizeCode, parsePrice } from "../src/domain/catalog";
 import type { Product } from "../src/domain/types";
+import { ProductGallery } from "../src/components/ProductGallery";
+import { chooseGalleryPhotos, withGalleryPhotos } from "../src/services/gallery";
 import { photoUri, savePhoto } from "../src/services/files";
 import {
   Button,
@@ -26,6 +28,7 @@ export default function ProductScreen() {
     [image, setImage] = useState<string | null>(null),
     [busy, setBusy] = useState(false),
     [loaded, setLoaded] = useState(!existingCode);
+  const [pendingPhotos, setPendingPhotos] = useState<string[]>([]);
   useEffect(() => {
     if (existingCode)
       repo
@@ -55,6 +58,17 @@ export default function ProductScreen() {
       if (!result.canceled) setImage(result.assets[0].uri);
     } catch (error) {
       reportError(error);
+    }
+  }
+  async function chooseExtraPhotos() {
+    setBusy(true);
+    try {
+      const uris = await chooseGalleryPhotos();
+      setPendingPhotos((current) => [...new Set([...current, ...uris])]);
+    } catch (error) {
+      reportError(error);
+    } finally {
+      setBusy(false);
     }
   }
   async function save() {
@@ -91,18 +105,25 @@ export default function ProductScreen() {
       const changed =
         known !== original?.availabilityKnown ||
         parsedSizes.join(",") !== (original?.availableSizes ?? []).join(",");
-      await repo.save({
-        ...(original ?? blankProduct(key)),
-        ...photos,
-        code: key,
-        brand: brand.trim() || null,
-        priceCents: price.trim() ? parsePrice(price) : null,
-        availableSizes: known ? parsedSizes : [],
-        availabilityKnown: known,
-        updatedAt:
-          changed && known
-            ? new Date().toISOString()
-            : (original?.updatedAt ?? null),
+      await withGalleryPhotos(pendingPhotos, async (additional) => {
+        const existing = original ?? blankProduct(key);
+        const extraPhotoPaths = [...(existing.extraPhotoPaths ?? []), ...additional];
+        const firstPhoto = !image && !existing.photoPath ? extraPhotoPaths.shift() : undefined;
+        await repo.save({
+          ...existing,
+          ...photos,
+          ...(firstPhoto && { photoPath: firstPhoto, thumbnailPath: null }),
+          ...(extraPhotoPaths.length || existing.extraPhotoPaths ? { extraPhotoPaths } : {}),
+          code: key,
+          brand: brand.trim() || null,
+          priceCents: price.trim() ? parsePrice(price) : null,
+          availableSizes: known ? parsedSizes : [],
+          availabilityKnown: known,
+          updatedAt:
+            changed && known
+              ? new Date().toISOString()
+              : (original?.updatedAt ?? null),
+        });
       });
       router.back();
     } catch (error) {
@@ -147,6 +168,16 @@ export default function ProductScreen() {
         onPress={choosePhoto}
         disabled={busy || !loaded}
       />
+      {existingCode && (
+        <>
+          <ProductGallery uris={[
+            ...(original?.extraPhotoPaths ?? []).map((path) => photoUri(path)!),
+            ...pendingPhotos,
+          ]} />
+          <Button title="Añadir fotos adicionales" secondary onPress={chooseExtraPhotos}
+            disabled={busy || !loaded} />
+        </>
+      )}
       <Text style={styles.note}>
         Recorta las etiquetas antiguas de precio o tallas para compartir solo
         los datos actuales.

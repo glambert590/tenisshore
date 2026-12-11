@@ -20,7 +20,7 @@ export default function Layout() {
         <Stack.Screen name="imports" options={{ title: "Importaciones" }} />
         <Stack.Screen
           name="settings"
-          options={{ title: "Copias de seguridad" }}
+          options={{ title: "Ajustes" }}
         />
         <Stack.Screen
           name="share"

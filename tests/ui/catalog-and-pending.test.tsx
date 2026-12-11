@@ -14,7 +14,10 @@ import type { Product, ImportDraft } from "../../src/domain/types";
 const mockRepo = {
   list: jest.fn<() => Promise<Product[]>>(),
   listDrafts: jest.fn<() => Promise<ImportDraft[]>>(),
+  saveDraft: jest.fn<(value: ImportDraft) => Promise<void>>(),
 };
+const mockRecognize = jest.fn();
+const mockSavePhoto = jest.fn<(uri: string) => Promise<{ photoPath: string; thumbnailPath: string }>>();
 const mockPick = jest.fn<() => Promise<{ canceled: true; assets: null }>>();
 
 jest.mock("expo-router", () => {
@@ -30,10 +33,22 @@ jest.mock("../../src/data/context", () => ({ useCatalog: () => mockRepo }));
 jest.mock("expo-image-picker", () => ({
   launchImageLibraryAsync: (...args: unknown[]) => mockPick(...(args as [])),
 }));
-jest.mock("../../modules/tenisshore-native", () => ({ nativeApi: () => ({}) }));
+jest.mock("../../modules/tenisshore-native", () => ({ nativeApi: () => ({ recognize: mockRecognize }) }));
 jest.mock("../../src/services/files", () => ({
+  savePhoto: (uri: string) => mockSavePhoto(uri),
   photoUri: (path: string | null) => (path ? `file:///catalog/${path}` : null),
 }));
+jest.mock("../../src/components/ImageCropper", () => {
+  const React = jest.requireActual<typeof import("react")>("react");
+  const { Button } = jest.requireActual<typeof import("react-native")>("react-native");
+  return {
+    ImageCropper: ({ onApply }: { onApply: (uri: string) => Promise<void> }) =>
+      React.createElement(Button, {
+        title: "Aplicar recorte de prueba",
+        onPress: () => onApply("file:///cropped.jpg"),
+      }),
+  };
+});
 jest.mock("react-native-safe-area-context", () => ({
   SafeAreaView:
     jest.requireActual<typeof import("react-native")>("react-native").View,
@@ -126,4 +141,29 @@ test("compact filters preserve exact half sizes and can be cleared", async () =>
     screen.getByRole("button", { name: "Limpiar filtros" }),
   );
   expect(await screen.findByText("64.10")).toBeTruthy();
+});
+
+test("cropping a product photo updates the catalog photo without rerunning OCR", async () => {
+  const photos = { photoPath: "photos/crop.jpg", thumbnailPath: "photos/crop-thumb.jpg" };
+  mockSavePhoto.mockResolvedValue(photos);
+  mockRepo.saveDraft.mockResolvedValue(undefined);
+  await renderAsync(<ImportsScreen />);
+  await fireEventAsync.press(await screen.findByRole("button", { name: /67.1 pendiente/ }));
+  await fireEventAsync.press(screen.getByRole("button", { name: "Recortar foto para el catálogo" }));
+  await fireEventAsync.press(screen.getByRole("button", { name: "Aplicar recorte de prueba" }));
+  expect(mockSavePhoto).toHaveBeenCalledWith("file:///cropped.jpg");
+  expect(mockRepo.saveDraft).toHaveBeenCalledWith({
+    ...draft,
+    patch: { ...draft.patch, ...photos },
+  });
+  expect(mockRecognize).not.toHaveBeenCalled();
+  expect(await screen.findByLabelText("Foto recortada para el catálogo")).toBeTruthy();
+});
+
+test("table drafts keep the uploaded image and offer no catalog photo crop", async () => {
+  mockRepo.listDrafts.mockResolvedValue([{ ...draft, kind: "table" }]);
+  await renderAsync(<ImportsScreen />);
+  await fireEventAsync.press(await screen.findByRole("button", { name: /Tabla pendiente/ }));
+  expect(screen.getByLabelText("Imagen original de la importación")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Recortar/ })).toBeNull();
 });

@@ -2,10 +2,11 @@ name: APK de prueba
 
 on:
   push:
-    branches: ['feature/**', 'fix/**']
+    branches: [main, 'feature/**', 'fix/**']
     paths:
       - .github/workflows/preview-apk.yml
       - 'app/**'
+      - 'assets/**'
       - 'src/**'
       - 'modules/**'
       - 'scripts/**'
@@ -23,7 +24,11 @@ concurrency:
 
 jobs:
   build:
-    if: startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/fix/')
+    if: >-
+      github.ref == 'refs/heads/main' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/development') ||
+      startsWith(github.ref, 'refs/heads/feature/') ||
+      startsWith(github.ref, 'refs/heads/fix/')
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:

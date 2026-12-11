@@ -89,3 +89,26 @@ test("valid photos are checked before replacement and references are rewritten o
     "apply",
   ]);
 });
+
+test("a version 2 backup restores extra photo paths with the original gallery order", async () => {
+  const validated: string[] = [];
+  await stageRestore({
+    version: 2,
+    products: [{
+      ...blankProduct("71.10"),
+      photoPath: "photos/front.jpg",
+      extraPhotoPaths: ["photos/side.jpg", "photos/back.jpg"],
+    }],
+  }, {
+    validateImage: async (path) => { validated.push(path); },
+    copyImage: async (path) => path.replace("photos/", "photos/restored-"),
+    removeImage: async () => {},
+  }, async (manifest) => {
+    assert.equal(manifest.version, 2);
+    assert.equal(manifest.products[0].photoPath, "photos/restored-front.jpg");
+    assert.deepEqual(manifest.products[0].extraPhotoPaths, [
+      "photos/restored-side.jpg", "photos/restored-back.jpg",
+    ]);
+  });
+  assert.deepEqual(validated, ["photos/front.jpg", "photos/side.jpg", "photos/back.jpg"]);
+});
