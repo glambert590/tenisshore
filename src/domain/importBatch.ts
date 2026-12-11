@@ -2,6 +2,19 @@ import { parseCard } from "./catalog.ts";
 import { proposeTable } from "./table.ts";
 import type { ImportDraft, OcrResult } from "./types.ts";
 
+const brands = [
+  "Nike", "Timberland", "Puma", "Vans", "Converse", "Balenciaga",
+  "New Balance", "Adidas",
+];
+
+export function suggestBrand(text: string): string | undefined {
+  const words = text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const matches = brands.filter((brand) =>
+    ` ${words} `.includes(` ${brand.toLowerCase()} `),
+  );
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 interface SelectedImage {
   uri: string;
   width: number;
@@ -48,7 +61,9 @@ export async function pickAndImportImages(
         kind === "table"
           ? proposeTable(ocr)
           : { columns: [], rows: [], cells: [] };
-      const fields = parseCard(ocr.tokens.map((t) => t.text).join(" "));
+      const text = ocr.tokens.map((t) => t.text).join(" ");
+      const fields = parseCard(text);
+      const brand = kind === "card" ? suggestBrand(text) : undefined;
       const draft: ImportDraft = {
         id: ports.makeId(),
         kind,
@@ -57,6 +72,7 @@ export async function pickAndImportImages(
         ...proposal,
         patch: {
           code: kind === "card" ? (fields.code ?? "") : "",
+          ...(brand ? { brand } : {}),
           ...(kind === "card" && fields.priceCents !== null
             ? { priceCents: fields.priceCents }
             : {}),
