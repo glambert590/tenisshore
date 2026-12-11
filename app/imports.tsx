@@ -17,8 +17,6 @@ import {
 } from "../src/domain/draft";
 import { proposeTable } from "../src/domain/table";
 import { keepImage, photoUri, rootUri, savePhoto } from "../src/services/files";
-import { ProductGallery } from "../src/components/ProductGallery";
-import { chooseGalleryPhotos, withGalleryPhotos } from "../src/services/gallery";
 import { ImageCorners } from "../src/components/ImageCorners";
 import { TableEditor } from "../src/components/TableEditor";
 import {
@@ -29,6 +27,9 @@ import {
   reportError,
   styles,
 } from "../src/components/ui";
+
+import { ProductGallery } from "../src/components/ProductGallery";
+import { chooseGalleryPhotos, withGalleryPhotos } from "../src/services/gallery";
 
 export default function ImportsScreen() {
   const repo = useCatalog();

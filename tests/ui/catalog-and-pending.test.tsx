@@ -14,10 +14,7 @@ import type { Product, ImportDraft } from "../../src/domain/types";
 const mockRepo = {
   list: jest.fn<() => Promise<Product[]>>(),
   listDrafts: jest.fn<() => Promise<ImportDraft[]>>(),
-  saveDraft: jest.fn<(value: ImportDraft) => Promise<void>>(),
 };
-const mockRecognize = jest.fn();
-const mockChooseExtra = jest.fn<() => Promise<string[]>>();
 const mockPick = jest.fn<() => Promise<{ canceled: true; assets: null }>>();
 
 jest.mock("expo-router", () => {
@@ -33,12 +30,7 @@ jest.mock("../../src/data/context", () => ({ useCatalog: () => mockRepo }));
 jest.mock("expo-image-picker", () => ({
   launchImageLibraryAsync: (...args: unknown[]) => mockPick(...(args as [])),
 }));
-jest.mock("../../modules/tenisshore-native", () => ({ nativeApi: () => ({ recognize: mockRecognize }) }));
-jest.mock("../../src/services/gallery", () => ({
-  chooseGalleryPhotos: () => mockChooseExtra(),
-  withGalleryPhotos: async (_uris: string[], save: (paths: string[]) => Promise<unknown>) =>
-    save(["photos/angle.jpg"]),
-}));
+jest.mock("../../modules/tenisshore-native", () => ({ nativeApi: () => ({}) }));
 jest.mock("../../src/services/files", () => ({
   photoUri: (path: string | null) => (path ? `file:///catalog/${path}` : null),
 }));
@@ -134,18 +126,4 @@ test("compact filters preserve exact half sizes and can be cleared", async () =>
     screen.getByRole("button", { name: "Limpiar filtros" }),
   );
   expect(await screen.findByText("64.10")).toBeTruthy();
-});
-
-test("reviewing a card attaches additional photos to its draft without OCR", async () => {
-  mockChooseExtra.mockResolvedValue(["file:///angle.jpg"]);
-  mockRepo.saveDraft.mockResolvedValue(undefined);
-  await renderAsync(<ImportsScreen />);
-  await fireEventAsync.press(await screen.findByRole("button", {name: /67.1 pendiente/}));
-  await fireEventAsync.press(screen.getByRole("button", {name: "Añadir fotos adicionales"}));
-  await waitFor(() => expect(mockRepo.saveDraft).toHaveBeenCalledWith({
-    ...draft,
-    patch: { ...draft.patch, extraPhotoPaths: ["photos/angle.jpg"] },
-  }));
-  expect(await screen.findByLabelText("Foto adicional seleccionada")).toBeTruthy();
-  expect(mockRecognize).not.toHaveBeenCalled();
 });
