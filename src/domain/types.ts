@@ -4,6 +4,7 @@ export interface Product {
   priceCents: number | null;
   photoPath: string | null;
   thumbnailPath: string | null;
+  extraPhotoPaths?: string[];
   availableSizes: number[];
   availabilityKnown: boolean;
   updatedAt: string | null;
@@ -49,6 +50,7 @@ export interface ProductPatch {
   priceCents?: number | null;
   photoPath?: string | null;
   thumbnailPath?: string | null;
+  extraPhotoPaths?: string[];
 }
 export interface ImportDraft {
   id: string;
@@ -63,6 +65,6 @@ export interface ImportDraft {
   reviewed: boolean;
 }
 export interface BackupManifest {
-  version: 1;
+  version: 1 | 2;
   products: Product[];
 }

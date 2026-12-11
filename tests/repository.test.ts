@@ -158,3 +158,21 @@ test("card and table brand conflict rejects atomically, preserving products and 
   assert.equal((await repo.list())[0].brand, "Original");
   assert.equal((await repo.listDrafts()).length, 1);
 });
+
+test("importing extra photos appends to the product without replacing its primary photo", async () => {
+  const repo = setup();
+  await repo.init();
+  await repo.save({
+    ...blankProduct("71.10"),
+    photoPath: "photos/main.jpg",
+    extraPhotoPaths: ["photos/side.jpg"],
+  });
+  await repo.applyImport([
+    { code: "71.10", extraPhotoPaths: ["photos/back.jpg"] },
+    { code: "71.10", extraPhotoPaths: ["photos/back.jpg", "photos/top.jpg"] },
+  ], [], []);
+  await repo.applyImport([{ code: "71.10", brand: "Nike" }], [], []);
+  const [product] = await repo.list();
+  assert.equal(product.photoPath, "photos/main.jpg");
+  assert.deepEqual(product.extraPhotoPaths, ["photos/side.jpg", "photos/back.jpg", "photos/top.jpg"]);
+});

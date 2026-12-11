@@ -14,7 +14,7 @@ export async function stageRestore(
   const manifest = validateBackup(value);
   const paths = new Set(
     manifest.products
-      .flatMap((p) => [p.photoPath, p.thumbnailPath])
+      .flatMap((p) => [p.photoPath, p.thumbnailPath, ...(p.extraPhotoPaths ?? [])])
       .filter((p): p is string => p !== null),
   );
   const copies = new Map<string, string>();
@@ -25,8 +25,11 @@ export async function stageRestore(
       ...p,
       photoPath: p.photoPath ? copies.get(p.photoPath)! : null,
       thumbnailPath: p.thumbnailPath ? copies.get(p.thumbnailPath)! : null,
+      ...(p.extraPhotoPaths && {
+        extraPhotoPaths: p.extraPhotoPaths.map((path) => copies.get(path)!),
+      }),
     }));
-    await apply({ version: 1, products });
+    await apply({ version: manifest.version, products });
     return products.length;
   } catch (error) {
     await Promise.all(

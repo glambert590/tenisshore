@@ -8,10 +8,11 @@ import { ensureFolders, rootUri } from "./files";
 export async function exportBackup(repo: CatalogRepository): Promise<string> {
   const products = await repo.list();
   const paths = products
-    .flatMap((p) => [p.photoPath, p.thumbnailPath])
+    .flatMap((p) => [p.photoPath, p.thumbnailPath, ...(p.extraPhotoPaths ?? [])])
     .filter((p): p is string => p !== null);
+  const version = products.some((p) => p.extraPhotoPaths?.length) ? 2 : 1;
   return nativeApi().createBackup(
-    JSON.stringify({ version: 1, products }),
+    JSON.stringify({ version, products }),
     rootUri,
     paths,
   );

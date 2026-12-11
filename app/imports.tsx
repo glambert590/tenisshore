@@ -16,7 +16,9 @@ import {
   editDraftBrand,
 } from "../src/domain/draft";
 import { proposeTable } from "../src/domain/table";
-import { keepImage, rootUri, savePhoto } from "../src/services/files";
+import { keepImage, photoUri, rootUri, savePhoto } from "../src/services/files";
+import { ProductGallery } from "../src/components/ProductGallery";
+import { chooseGalleryPhotos, withGalleryPhotos } from "../src/services/gallery";
 import { ImageCorners } from "../src/components/ImageCorners";
 import { TableEditor } from "../src/components/TableEditor";
 import {
@@ -110,6 +112,32 @@ export default function ImportsScreen() {
         });
       }
       setCrop(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function addExtraPhotos() {
+    if (!active || active.kind !== "card") return;
+    const draft = active;
+    setBusy(true);
+    try {
+      const uris = await chooseGalleryPhotos();
+      if (!uris.length) return;
+      const updated = await withGalleryPhotos(uris, async (paths) => {
+        const next = {
+          ...draft,
+          patch: {
+            ...draft.patch,
+            extraPhotoPaths: [...(draft.patch.extraPhotoPaths ?? []), ...paths],
+          },
+          reviewed: false,
+        };
+        await repo.saveDraft(next);
+        return next;
+      });
+      setDrafts((old) => old.map((d) => d.id === updated.id ? updated : d));
+    } catch (error) {
+      reportError(error);
     } finally {
       setBusy(false);
     }
@@ -273,6 +301,12 @@ export default function ImportsScreen() {
               height={active.ocr.height}
               onApply={applyCrop}
             />
+          )}
+          {active.kind === "card" && (
+            <>
+              <ProductGallery uris={(active.patch.extraPhotoPaths ?? []).map((path) => photoUri(path)!)} />
+              <Button title="Añadir fotos adicionales" secondary onPress={addExtraPhotos} disabled={busy} />
+            </>
           )}
           {!busy &&
             (active.kind === "table" ? (
