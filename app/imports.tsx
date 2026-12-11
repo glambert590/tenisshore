@@ -336,7 +336,7 @@ function CardEditor({
         editable={!busy}
       />
       <Field
-        label="Marca (no se deduce del logo)"
+        label="Marca (revisa la sugerencia)"
         value={draft.patch.brand ?? ""}
         onChangeText={(brand) => onChange(editDraftBrand(draft, brand))}
         editable={!busy}

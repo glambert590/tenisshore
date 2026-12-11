@@ -104,3 +104,20 @@ test("canceling batch selection leaves existing drafts intact", async () => {
   assert.equal(result.imported, 0);
   assert.equal((await repo.listDrafts()).length, 2);
 });
+
+test("photo imports suggest a single brand from OCR and leave conflicting names pending", async () => {
+  const { repo, ports } = setup(3);
+  await repo.init();
+  const recognize = ports.recognize;
+  const labels = ["NEW-BALANCE", "Adidas / Nike", "N"];
+  ports.recognize = async (uri) => {
+    const ocr = await recognize(uri);
+    ocr.tokens[0].text += " " + labels[Number(uri.split("-").pop())];
+    return ocr;
+  };
+  await pickAndImportImages("card", ports);
+  const drafts = await repo.listDrafts();
+  assert.equal(drafts.find((d) => d.patch.code === "71.0")?.patch.brand, "New Balance");
+  assert.equal(drafts.filter((d) => d.patch.brand).length, 1);
+  assert.ok(drafts.every((d) => !d.reviewed));
+});
