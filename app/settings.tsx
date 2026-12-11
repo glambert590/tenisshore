@@ -28,10 +28,12 @@ export default function SettingsScreen() {
   const [busy, setBusy] = useState(false);
   async function checkUpdate() {
     setBusy(true);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
     try {
       const response = await fetch(
         "https://api.github.com/repos/glambert590/tenisshore/releases/latest",
-        { signal: AbortSignal.timeout(10000) },
+        { signal: controller.signal },
       );
       if (response.status === 404) {
         Alert.alert("Actualizaciones", "Todavía no hay una versión pública disponible.");
@@ -53,6 +55,7 @@ export default function SettingsScreen() {
     } catch (error) {
       reportError(error);
     } finally {
+      clearTimeout(timeout);
       setBusy(false);
     }
   }
