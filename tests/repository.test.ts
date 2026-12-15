@@ -176,3 +176,29 @@ test("importing extra photos appends to the product without replacing its primar
   assert.equal(product.photoPath, "photos/main.jpg");
   assert.deepEqual(product.extraPhotoPaths, ["photos/side.jpg", "photos/back.jpg", "photos/top.jpg"]);
 });
+
+test("automatic card refresh replaces only recognized stock and price for a verified exact code", async () => {
+  const repo = setup();
+  await repo.init();
+  const product = {
+    ...blankProduct("71.10"),
+    verified: true,
+    brand: "Nike",
+    photoPath: "photos/original.jpg",
+    extraPhotoPaths: ["photos/side.jpg"],
+    priceCents: 3000,
+    availableSizes: [36, 37],
+    availabilityKnown: true,
+  };
+  await repo.save(product);
+  const other = { ...blankProduct("71.1"), priceCents: 1500 };
+  await repo.save(other);
+  assert.equal(await repo.applyVerifiedCardStock("71.1", 3500, [40]), false);
+  assert.equal(await repo.applyVerifiedCardStock("71.10", undefined, [38, 39]), true);
+  assert.equal(await repo.applyVerifiedCardStock("71.10", 3500), true);
+  const rows = await repo.list();
+  assert.deepEqual(rows.find((p) => p.code === "71.1"), other);
+  const updated = rows.find((p) => p.code === "71.10")!;
+  assert.deepEqual(updated, { ...product, priceCents: 3500, availableSizes: [38, 39], updatedAt: updated.updatedAt });
+  assert.ok(updated.updatedAt);
+});

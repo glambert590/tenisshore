@@ -7,6 +7,7 @@ export interface Product {
   extraPhotoPaths?: string[];
   availableSizes: number[];
   availabilityKnown: boolean;
+  verified?: boolean;
   updatedAt: string | null;
 }
 export type CellMark = "whole" | "half" | "empty" | "pending";
@@ -48,6 +49,8 @@ export interface ProductPatch {
   code: string;
   brand?: string | null;
   priceCents?: number | null;
+  availableSizes?: number[];
+  verified?: boolean;
   photoPath?: string | null;
   thumbnailPath?: string | null;
   extraPhotoPaths?: string[];
@@ -62,6 +65,7 @@ export interface ImportDraft {
   cells: AvailabilityRow[];
   patch: ProductPatch;
   priceText?: string;
+  sizeText?: string;
   reviewed: boolean;
 }
 export interface BackupManifest {

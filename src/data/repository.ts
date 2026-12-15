@@ -100,6 +100,30 @@ export class CatalogRepository {
       this.db.run("DELETE FROM drafts WHERE id = ?", [id]),
     );
   }
+  applyVerifiedCardStock(code: string, priceCents?: number, availableSizes?: number[]): Promise<boolean> {
+    return this.exclusive(async () => {
+      const [row] = await this.db.all<{ payload: string }>(
+        "SELECT payload FROM products WHERE code = ?", [code],
+      );
+      const existing = row ? JSON.parse(row.payload) as Product : undefined;
+      // Existing complete fichas predate the verification flag.
+      const verified = existing?.verified ?? Boolean(existing?.brand && existing.photoPath && existing.priceCents !== null);
+      if (!existing || !verified) return false;
+      if (priceCents !== undefined || availableSizes !== undefined) {
+        const next = {
+          ...existing,
+          ...(priceCents !== undefined && { priceCents }),
+          ...(availableSizes !== undefined && {
+            availableSizes,
+            availabilityKnown: true,
+            updatedAt: new Date().toISOString(),
+          }),
+        };
+        await this.transaction(() => this.put(next));
+      }
+      return true;
+    });
+  }
   applyImport(
     patches: ProductPatch[],
     rows: AvailabilityRow[],
@@ -131,6 +155,10 @@ export class CatalogRepository {
               `Hay dos fichas con datos distintos para ${code}. Conserva una o corrige ambas.`,
             );
         }
+        if (previous?.availableSizes && patch.availableSizes &&
+            previous.availableSizes.join(",") !== patch.availableSizes.join(",")) {
+          throw new Error(`Hay dos fichas con tallas distintas para ${code}.`);
+        }
         const extras = previous?.extraPhotoPaths || patch.extraPhotoPaths
           ? { extraPhotoPaths: [...new Set([...(previous?.extraPhotoPaths ?? []), ...(patch.extraPhotoPaths ?? [])])] }
           : {};
@@ -153,6 +181,10 @@ export class CatalogRepository {
                   ([, value]) => value !== undefined,
                 ),
               ),
+              ...(patch.availableSizes && {
+                availabilityKnown: true,
+                updatedAt: new Date().toISOString(),
+              }),
               ...(patch.extraPhotoPaths && {
                 extraPhotoPaths: [...new Set([...(p.extraPhotoPaths ?? []), ...patch.extraPhotoPaths])],
               }),

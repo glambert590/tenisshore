@@ -1,4 +1,5 @@
-import { parseCard } from "./catalog.ts";
+import { parseCard, parsePrice } from "./catalog.ts";
+import { readCardSizes } from "./cardSizes.ts";
 import { proposeTable } from "./table.ts";
 import type { ImportDraft, OcrResult, Product } from "./types.ts";
 
@@ -74,6 +75,8 @@ export interface ImageImportPorts {
   listCatalog?(): Promise<Product[]>;
   photoSignature?(uri: string): Promise<PhotoSignature>;
   referenceUri?(product: Product): string | null;
+  applyVerifiedStock?(code: string, priceCents?: number, sizes?: number[]): Promise<boolean>;
+  discardImage?(uri: string): Promise<void>;
   makeId(): string;
   saveDraft(draft: ImportDraft): Promise<void>;
   onDraft(draft: ImportDraft): void;
@@ -83,7 +86,8 @@ export interface ImageImportPorts {
 export async function pickAndImportImages(
   kind: ImportDraft["kind"],
   ports: ImageImportPorts,
-): Promise<{ imported: number; errors: string[] }> {
+  batchBrand = "",
+): Promise<{ imported: number; updated: number; errors: string[]; notices: string[] }> {
   const selected = await ports.pick({
     mediaTypes: ["images"],
     allowsMultipleSelection: true,
@@ -92,7 +96,7 @@ export async function pickAndImportImages(
     quality: 1,
   });
   if (selected.canceled || !selected.assets?.length)
-    return { imported: 0, errors: [] };
+    return { imported: 0, updated: 0, errors: [], notices: [] };
   const catalog = kind === "card" ? (await ports.listCatalog?.()) ?? [] : [];
   let references: { brand: string; signature: PhotoSignature }[] | undefined;
   async function matchingPhotoBrands(uri: string): Promise<string[]> {
@@ -112,6 +116,8 @@ export async function pickAndImportImages(
     return references.filter((ref) => samePhoto(signature, ref.signature)).map((ref) => ref.brand);
   }
   let imported = 0;
+  let updated = 0;
+  const notices: string[] = [];
   const errors: string[] = [];
   // Keep only one full-resolution image in processing at a time, regardless of batch size.
   for (const [index, asset] of selected.assets.entries()) {
@@ -125,8 +131,27 @@ export async function pickAndImportImages(
           : { columns: [], rows: [], cells: [] };
       const text = ocr.tokens.map((t) => t.text).join(" ");
       const fields = parseCard(text);
+      const availableSizes = kind === "card" ? readCardSizes(ocr) : undefined;
+      const normalized = text.normalize("NFD").replace(/\p{M}/gu, "");
+      const explicitCode = normalized.match(/\bCODIGO\s*[:#-]?\s*([\w]+(?:[.,][\w]+)*)(?=\s|$)/i);
+      const prices = [...normalized.matchAll(/(?:\$\s*(\d+(?:[.,]\d{1,2})?)(?![\d.,])|(?<![\w.,-])(\d+(?:[.,]\d{1,2})?)\s*USD\b)/gi)]
+        .map((match) => parsePrice(match[1] ?? match[2]));
+      const price = prices.length && prices.every((n) => n === prices[0]) ? prices[0] : undefined;
+      if (
+        kind === "card" && fields.code && explicitCode &&
+        (normalized.match(/\bCODIGO\b/gi) ?? []).length === 1 &&
+        await ports.applyVerifiedStock?.(fields.code, price, availableSizes)
+      ) {
+        if (price !== undefined || availableSizes !== undefined) updated++;
+        if (price === undefined || availableSizes === undefined) {
+          const missing = [availableSizes === undefined && "tallas", price === undefined && "precio"].filter(Boolean);
+          notices.push(`${fields.code}: se conservaron los datos anteriores de ${missing.join(" y ")}.`);
+        }
+        await ports.discardImage?.(imageUri).catch(() => undefined);
+        continue;
+      }
       const brand = kind === "card"
-        ? suggestBrand(text, catalog, await matchingPhotoBrands(imageUri))
+        ? batchBrand.trim() || suggestBrand(text, catalog, await matchingPhotoBrands(imageUri))
         : undefined;
       const draft: ImportDraft = {
         id: ports.makeId(),
@@ -137,6 +162,7 @@ export async function pickAndImportImages(
         patch: {
           code: kind === "card" ? (fields.code ?? "") : "",
           ...(brand ? { brand } : {}),
+          ...(availableSizes ? { availableSizes } : {}),
           ...(kind === "card" && fields.priceCents !== null
             ? { priceCents: fields.priceCents }
             : {}),
@@ -152,5 +178,5 @@ export async function pickAndImportImages(
       );
     }
   }
-  return { imported, errors };
+  return { imported, updated, errors, notices };
 }

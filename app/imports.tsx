@@ -14,7 +14,7 @@ import {
   editDraftPrice,
   editDraftBrand,
 } from "../src/domain/draft";
-import { keepImage, photoUri, savePhoto } from "../src/services/files";
+import { keepImage, photoUri, removeFile, savePhoto } from "../src/services/files";
 import { ImageCropper } from "../src/components/ImageCropper";
 import { TableEditor } from "../src/components/TableEditor";
 import {
@@ -36,6 +36,7 @@ export default function ImportsScreen() {
   const [busy, setBusy] = useState(false),
     [progress, setProgress] = useState(""),
     [crop, setCrop] = useState(false);
+  const [batchBrand, setBatchBrand] = useState("");
   const active = drafts.find((d) => d.id === activeId);
   function update(draft: ImportDraft) {
     setDrafts((old) => old.map((d) => (d.id === draft.id ? draft : d)));
@@ -46,13 +47,15 @@ export default function ImportsScreen() {
       setBusy(true);
       try {
         nativeApi(); // Fail before opening the picker if this is Expo Go.
-        const { errors } = await pickAndImportImages(kind, {
+        const { errors, updated, notices } = await pickAndImportImages(kind, {
           pick: (options) => Picker.launchImageLibraryAsync(options),
           keepImage: (asset) => keepImage(asset.uri, asset.width, asset.height),
           recognize: (uri) => nativeApi().recognize(uri),
           listCatalog: () => repo.list(),
           photoSignature: (uri) => nativeApi().photoSignature(uri),
           referenceUri: (product) => photoUri(product.thumbnailPath ?? product.photoPath),
+          applyVerifiedStock: (code, price, sizes) => repo.applyVerifiedCardStock(code, price, sizes),
+          discardImage: removeFile,
           makeId: () => uuid.v4(),
           saveDraft: (draft) => repo.saveDraft(draft),
           onDraft: (draft) => {
@@ -61,13 +64,18 @@ export default function ImportsScreen() {
           },
           onProgress: (index, total) =>
             setProgress(`Leyendo imagen ${index} de ${total}…`),
-        });
+        }, batchBrand);
         setCrop(false);
-        if (errors.length)
+        if (updated || notices.length || errors.length) {
           Alert.alert(
-            "Algunas imágenes no se pudieron leer",
-            errors.join("\n"),
+            updated ? "Catálogo actualizado" : "Resultado de la importación",
+            [
+              updated ? `${updated} fichas actualizaron tallas o precio sin revisión.` : "",
+              ...notices,
+              ...errors,
+            ].filter(Boolean).join("\n"),
           );
+        }
       } catch (error) {
         reportError(error);
       } finally {
@@ -75,7 +83,7 @@ export default function ImportsScreen() {
         setProgress("");
       }
     },
-    [repo],
+    [repo, batchBrand],
   );
   useFocusEffect(
     useCallback(() => {
@@ -156,7 +164,7 @@ export default function ImportsScreen() {
       const current = await repo.list();
       const patches: ProductPatch[] = ready
         .filter((d) => d.kind === "card")
-        .map((d) => ({ ...d.patch, code: normalizeCode(d.patch.code) }));
+        .map((d) => ({ ...d.patch, code: normalizeCode(d.patch.code), verified: true }));
       const cells = ready
         .filter((d) => d.kind === "table")
         .flatMap((d) => d.cells);
@@ -209,6 +217,13 @@ export default function ImportsScreen() {
         Revisa las fotos guardadas o añade un nuevo lote cuando lo necesites. La
         galería se abre al pulsar uno de los botones de abajo.
       </Text>
+      <Field
+        label="Marca del lote de fotos (opcional)"
+        value={batchBrand}
+        onChangeText={setBatchBrand}
+        editable={!busy}
+        placeholder="Ej. New Balance"
+      />
       <View style={styles.row}>
         <Button
           title="Añadir tablas"
@@ -381,10 +396,13 @@ function CardEditor({
         keyboardType="decimal-pad"
         editable={!busy}
       />
-      <Text style={styles.note}>
-        El recorte solo cambia la foto del catálogo. Las tallas se actualizan
-        desde las tablas.
-      </Text>
+      <Field
+        label="Tallas disponibles (vacío conserva las existentes)"
+        value={draft.sizeText ?? draft.patch.availableSizes?.join(" ") ?? ""}
+        onChangeText={(sizeText) => onChange({ ...draft, sizeText, reviewed: false })}
+        editable={!busy}
+      />
+      <Text style={styles.note}>El recorte solo cambia la foto del catálogo.</Text>
       <Button
         title={
           busy

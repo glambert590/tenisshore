@@ -115,6 +115,7 @@ export default function ProductScreen() {
           ...(firstPhoto && { photoPath: firstPhoto, thumbnailPath: null }),
           ...(extraPhotoPaths.length || existing.extraPhotoPaths ? { extraPhotoPaths } : {}),
           code: key,
+          verified: true,
           brand: brand.trim() || null,
           priceCents: price.trim() ? parsePrice(price) : null,
           availableSizes: known ? parsedSizes : [],

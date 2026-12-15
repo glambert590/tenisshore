@@ -152,3 +152,38 @@ test("confirmed brands extend OCR and photo matching without using the product c
   assert.equal(byCode.get("71.3")?.patch.brand, undefined);
   assert.ok([...byCode.values()].every((d) => !d.reviewed));
 });
+
+test("a brand batch refreshes verified fichas directly and applies its brand only to new drafts", async () => {
+  const { repo, ports } = setup(2);
+  await repo.init();
+  await repo.save({
+    code: "71.0", verified: true, brand: "Marca original",
+    photoPath: "photos/original.jpg", thumbnailPath: null, availableSizes: [36],
+    availabilityKnown: true, updatedAt: null, priceCents: 3000,
+  });
+  ports.applyVerifiedStock = (code, price, sizes) => repo.applyVerifiedCardStock(code, price, sizes);
+  ports.recognize = async (uri) => {
+    const code = uri.endsWith("-0") ? "71.0" : "71.1";
+    return {
+      width: 600, height: 800, elapsedMs: 10,
+      tokens: [
+        { text: `CÓDIGO ${code}`, x: 20, y: 490, width: 120, height: 20 },
+        { text: "TALLA 37-38 39.5", x: 20, y: 520, width: 160, height: 20 },
+        { text: "35USD", x: 400, y: 520, width: 70, height: 20 },
+      ],
+    };
+  };
+  const result = await pickAndImportImages("card", ports, "New Balance");
+  assert.equal(result.updated, 1);
+  assert.equal(result.imported, 1);
+  const [product] = await repo.list();
+  assert.equal(product.brand, "Marca original");
+  assert.equal(product.photoPath, "photos/original.jpg");
+  assert.equal(product.priceCents, 3500);
+  assert.deepEqual(product.availableSizes, [37, 38, 39.5]);
+  const [pending] = await repo.listDrafts();
+  assert.equal(pending.patch.code, "71.1");
+  assert.equal(pending.patch.brand, "New Balance");
+  assert.deepEqual(pending.patch.availableSizes, [37, 38, 39.5]);
+  assert.equal(pending.reviewed, false);
+});
