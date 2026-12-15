@@ -32,3 +32,16 @@ test("card OCR reads both lines without including the code, price or shop label"
   assert.deepEqual(readCardSizes({ tokens, width: 700, height: 250, elapsedMs: 0 }),
     [36, 37, 37.5, 38, 42, 43, 44]);
 });
+
+test("card sizes ignore oversized lettering in the promotion next to the size table", () => {
+  const tokens = [
+    { text: "TALLA", x: 26, y: 699, width: 102, height: 25 },
+    { text: "39", x: 150, y: 699, width: 39, height: 25 },
+    { text: "AL", x: 211, y: 699, width: 40, height: 25 },
+    { text: "43", x: 274, y: 699, width: 38, height: 25 },
+    { text: "11)", x: 378, y: 731, width: 125, height: 110 },
+    { text: "ih", x: 677, y: 687, width: 119, height: 159 },
+  ];
+  assert.deepEqual(readCardSizes({ tokens, width: 900, height: 1200, elapsedMs: 0 }),
+    [39, 40, 41, 42, 43]);
+});

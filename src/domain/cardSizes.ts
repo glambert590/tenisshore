@@ -41,6 +41,7 @@ export function readCardSizes(ocr: OcrResult): number[] | undefined {
   const cutoff = amount?.x ?? priceColumn?.x;
   const candidates = ocr.tokens.filter((t) =>
     t !== heading && t.y >= heading.y - tolerance &&
+    t.height >= heading.height * 0.45 && t.height <= heading.height * 2 &&
     t.x >= heading.x - tolerance &&
     (cutoff === undefined || t.x < cutoff - tolerance) &&
     (t.y > heading.y + tolerance || t.x >= heading.x + heading.width - tolerance),
