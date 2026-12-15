@@ -135,7 +135,7 @@ export function parseCard(text: string): {
 } {
   const normalized = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const codeMatch = normalized.match(
-    /CODIGO\s*[:#-]?\s*([\w]+(?:[.,][\w]+)*)/i,
+    /\bCODIGO\s*[:#-]?\s*([\w]+(?:[.,][\w]+)*)/i,
   );
   const priceMatch =
     normalized.match(/(\d+(?:[.,]\d{1,2})?)\s*USD/i) ??
@@ -160,6 +160,8 @@ export function blankProduct(code: string): Product {
 }
 
 export function validateProduct(p: Product): Product {
+  if (p.verified !== undefined && typeof p.verified !== "boolean")
+    throw new Error("Verificación inválida.");
   if (normalizeCode(p.code) !== p.code)
     throw new Error("Código sin normalizar.");
   if (p.brand !== null && (typeof p.brand !== "string" || !p.brand.trim()))

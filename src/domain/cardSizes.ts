@@ -1,0 +1,65 @@
+import type { OcrResult } from "./types.ts";
+
+const number = String.raw`\d{1,3}(?:[.,]5(?!\d))?`;
+
+export function parseSizeList(value: string): number[] | undefined {
+  const item = new RegExp(`^(${number})(?:(?:\\s*[-–—]\\s*|\\s+al\\s+)(${number}))?(?=$|[\\s,;])`, "i");
+  let rest = value.trim();
+  const sizes = new Set<number>();
+  while (rest) {
+    const match = rest.match(item);
+    if (!match) return;
+    const first = Number(match[1].replace(",", "."));
+    const last = match[2] ? Number(match[2].replace(",", ".")) : first;
+    if (first < 1 || last > 100 || first > last) return;
+    sizes.add(first);
+    for (let size = Math.ceil(first); size < last; size++) sizes.add(size);
+    sizes.add(last);
+    rest = rest.slice(match[0].length).replace(/^[\s,;]+/, "");
+  }
+  return sizes.size ? [...sizes].sort((a, b) => a - b) : undefined;
+}
+
+export function readCardSizes(ocr: OcrResult): number[] | undefined {
+  // Use geometry so a price in the adjacent column is never read as a shoe size.
+  const headings = ocr.tokens.filter((t) => /^tallas?\b/i.test(t.text.trim()));
+  if (headings.length !== 1) return;
+  const heading = headings[0];
+  const inline = heading.text.trim().replace(/^tallas?\s*:?\s*/i, "");
+  const tolerance = Math.max(heading.height * 0.6, 2);
+  const priceColumn = ocr.tokens
+    .filter((t) => /USD|\$/i.test(t.text) && t.x > heading.x + heading.width)
+    .sort((a, b) => a.x - b.x)[0];
+  const amount = priceColumn && /^USD\b/i.test(priceColumn.text.trim())
+    ? ocr.tokens.filter((token) =>
+        /^\d+(?:[.,]\d{1,2})?$/.test(token.text.trim()) &&
+        Math.abs(token.y - priceColumn.y) <= tolerance &&
+        token.x + token.width <= priceColumn.x &&
+        priceColumn.x - token.x - token.width <= priceColumn.height,
+      ).sort((a, b) => b.x - a.x)[0]
+    : undefined;
+  const cutoff = amount?.x ?? priceColumn?.x;
+  const candidates = ocr.tokens.filter((t) =>
+    t !== heading && t.y >= heading.y - tolerance &&
+    t.x >= heading.x - tolerance &&
+    (cutoff === undefined || t.x < cutoff - tolerance) &&
+    (t.y > heading.y + tolerance || t.x >= heading.x + heading.width - tolerance),
+  ).sort((a, b) => a.y - b.y);
+  const lines: typeof candidates[] = [[]];
+  let baseline = heading.y;
+  for (const token of candidates) {
+    if (token.y - baseline > tolerance) {
+      if (token.y - baseline > Math.max(heading.height, token.height) * 3) break;
+      lines.push([]);
+      baseline = token.y;
+    }
+    lines[lines.length - 1].push(token);
+  }
+  const sections = [inline];
+  for (const line of lines) {
+    const text = line.sort((a, b) => a.x - b.x).map((token) => token.text).join(" ").trim();
+    if (/^(?:tienda|precio|c[oó]digo)\b/i.test(text)) break;
+    sections.push(text);
+  }
+  return parseSizeList(sections.join(" "));
+}
