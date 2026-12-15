@@ -1,3 +1,4 @@
+import { parseSizeList } from "./cardSizes.ts";
 import { normalizeCode, parsePrice } from "./catalog.ts";
 import type { ImportDraft, ProductPatch } from "./types.ts";
 
@@ -21,5 +22,10 @@ export function approveCardPatch(draft: ImportDraft): ProductPatch {
   delete patch.priceCents;
   const price = draftPriceText(draft).trim();
   if (price) patch.priceCents = parsePrice(price);
+  if (draft.sizeText !== undefined) {
+    const value = draft.sizeText.trim();
+    patch.availableSizes = value ? parseSizeList(value) : undefined;
+    if (value && !patch.availableSizes) throw new Error("Revisa el formato de las tallas.");
+  }
   return patch;
 }
