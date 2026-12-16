@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Image, Switch, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import * as Picker from "expo-image-picker";
+import * as Sharing from "expo-sharing";
 import { useCatalog } from "../src/data/context";
 import { blankProduct, normalizeCode, parsePrice } from "../src/domain/catalog";
 import type { Product } from "../src/domain/types";
@@ -58,6 +59,18 @@ export default function ProductScreen() {
       if (!result.canceled) setImage(result.assets[0].uri);
     } catch (error) {
       reportError(error);
+    }
+  }
+  async function shareExtraPhoto(uri: string) {
+    setBusy(true);
+    try {
+      if (!(await Sharing.isAvailableAsync()))
+        throw new Error("Este dispositivo no permite compartir fotos.");
+      await Sharing.shareAsync(uri, { dialogTitle: "Compartir foto del producto" });
+    } catch (error) {
+      reportError(error);
+    } finally {
+      setBusy(false);
     }
   }
   async function chooseExtraPhotos() {
@@ -170,7 +183,7 @@ export default function ProductScreen() {
       />
       {existingCode && (
         <>
-          <ProductGallery uris={[
+          <ProductGallery onShare={shareExtraPhoto} shareDisabled={busy || pendingPhotos.length > 0} uris={[
             ...(original?.extraPhotoPaths ?? []).map((path) => photoUri(path)!),
             ...pendingPhotos,
           ]} />

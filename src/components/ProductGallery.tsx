@@ -1,8 +1,12 @@
 import { useState } from "react";
 import { Image, Pressable, ScrollView, Text, View } from "react-native";
-import { styles } from "./ui";
+import { Button, styles } from "./ui";
 
-export function ProductGallery({ uris }: { uris: string[] }) {
+export function ProductGallery({ uris, onShare, shareDisabled }: {
+  uris: string[];
+  onShare?: (uri: string) => void;
+  shareDisabled?: boolean;
+}) {
   const [selection, setSelection] = useState<string | null>(null);
   if (!uris.length) return null;
   const shown = selection && uris.includes(selection) ? selection : uris[0];
@@ -23,6 +27,10 @@ export function ProductGallery({ uris }: { uris: string[] }) {
             </Pressable>
           ))}
         </ScrollView>
+      )}
+      {onShare && (
+        <Button title="Compartir esta foto" secondary
+          onPress={() => onShare(shown)} disabled={shareDisabled} />
       )}
     </View>
   );
