@@ -1,7 +1,7 @@
 {
   "name": "tenisshore",
   "license": "UNLICENSED",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "main": "expo-router/entry",
   "dependencies": {
     "expo": "~55.0.32",

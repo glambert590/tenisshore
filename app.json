@@ -3,13 +3,13 @@
     "name": "Tenisshore",
     "slug": "tenisshore",
     "scheme": "tenisshore",
-    "version": "0.1.5",
+    "version": "0.1.6",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "android": {
       "package": "com.glambert590.tenisshore",
       "allowBackup": false,
-      "versionCode": 6,
+      "versionCode": 7,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#142D27"
