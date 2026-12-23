@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Image, Pressable, ScrollView, Text, View } from "react-native";
-import { Button, styles } from "./ui";
+import { Button, useUi } from "./ui";
 
 export function ProductGallery({ uris, onShare, shareDisabled, title = "Fotos adicionales", onPhotoOptions }: {
   uris: string[];
@@ -9,6 +9,7 @@ export function ProductGallery({ uris, onShare, shareDisabled, title = "Fotos ad
   title?: string;
   onPhotoOptions?: (uri: string) => void;
 }) {
+  const { styles } = useUi();
   const [selection, setSelection] = useState<string | null>(null);
   if (!uris.length) return null;
   const shown = selection && uris.includes(selection) ? selection : uris[0];

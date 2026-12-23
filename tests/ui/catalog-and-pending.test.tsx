@@ -105,6 +105,7 @@ test("the gallery opens only after the user presses add photos", async () => {
 
 test("the main screen shows pending imports and opens them without launching the gallery", async () => {
   await renderAsync(<CatalogScreen />);
+  await fireEventAsync.press(await screen.findByRole("button", { name: "Abrir menú" }));
   const pending = await screen.findByRole("button", {
     name: "Revisar pendientes (1)",
   });
@@ -166,4 +167,12 @@ test("table drafts keep the uploaded image and offer no catalog photo crop", asy
   await fireEventAsync.press(await screen.findByRole("button", { name: /Tabla pendiente/ }));
   expect(screen.getByLabelText("Imagen original de la importación")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Recortar/ })).toBeNull();
+});
+
+test("the floating add button opens the product form from the catalog", async () => {
+  await renderAsync(<CatalogScreen />);
+  await screen.findByText("71.10");
+  expect(screen.queryByRole("button", { name: /Revisar pendientes/ })).toBeNull();
+  await fireEventAsync.press(screen.getByRole("button", { name: "Agregar producto" }));
+  expect(router.push).toHaveBeenCalledWith("/product");
 });

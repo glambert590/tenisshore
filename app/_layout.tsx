@@ -1,18 +1,25 @@
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { CatalogProvider } from "../src/data/context";
+import { ThemeProvider, useTheme } from "../src/components/Theme";
+
 export default function Layout() {
+  return <ThemeProvider><Navigation /></ThemeProvider>;
+}
+
+function Navigation() {
+  const { colors } = useTheme();
   return (
     <CatalogProvider>
       <StatusBar style="dark" />
       <Stack
         screenOptions={{
-          headerTintColor: "#183832",
-          headerStyle: { backgroundColor: "#F4F6F1" },
-          contentStyle: { backgroundColor: "#F4F6F1" },
+          headerTintColor: colors.ink,
+          headerStyle: { backgroundColor: colors.bg },
+          contentStyle: { backgroundColor: colors.bg },
         }}
       >
-        <Stack.Screen name="index" options={{ title: "Tenisshore" }} />
+        <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen
           name="product"
           options={{ title: "Ficha del producto" }}

@@ -23,13 +23,14 @@ import {
   Screen,
   confirm,
   reportError,
-  styles,
+  useUi,
 } from "../src/components/ui";
 
 import { ProductGallery } from "../src/components/ProductGallery";
 import { chooseGalleryPhotos, withGalleryPhotos } from "../src/services/gallery";
 
 export default function ImportsScreen() {
+  const { styles } = useUi();
   const repo = useCatalog();
   const [drafts, setDrafts] = useState<ImportDraft[]>([]),
     [activeId, setActiveId] = useState<string | null>(null);
@@ -354,6 +355,7 @@ function CardEditor({
   draft: ImportDraft;
   onChange: (draft: ImportDraft) => void;
 }) {
+  const { styles } = useUi();
   const [busy, setBusy] = useState(false);
   async function approve() {
     setBusy(true);

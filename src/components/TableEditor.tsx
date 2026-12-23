@@ -8,7 +8,7 @@ import type {
 } from "../domain/types";
 import { buildCells } from "../domain/table";
 import { normalizeCode } from "../domain/catalog";
-import { Button, Field, colors, confirm, reportError, styles } from "./ui";
+import { Button, Field, confirm, reportError, useUi } from "./ui";
 
 const labels: Record<CellMark, string> = {
   whole: "X",
@@ -24,6 +24,7 @@ export function TableEditor({
   draft: ImportDraft;
   onChange: (draft: ImportDraft) => void;
 }) {
+  const { styles, colors } = useUi();
   const [calibrate, setCalibrate] = useState(false);
   const [colText, setColText] = useState(
     draft.columns
@@ -202,7 +203,7 @@ export function TableEditor({
         }
       />
       {draft.cells.length === 0 ? (
-        <Text style={{ color: colors.warning }}>
+        <Text style={{ color: "#8A4B08" }}>
           No se pudo reconstruir la tabla. Ajusta sus filas y columnas o recorta
           y endereza la imagen.
         </Text>

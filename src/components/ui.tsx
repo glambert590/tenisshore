@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import {
   Alert,
   Pressable,
@@ -11,15 +11,9 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-export const colors = {
-  ink: "#183832",
-  accent: "#0A7261",
-  bg: "#F4F6F1",
-  muted: "#586660",
-  border: "#CBD6CE",
-  warning: "#8A4B08",
-};
-export const styles = StyleSheet.create({
+import { useTheme, type PaletteColors } from "./Theme";
+
+const makeStyles = (colors: PaletteColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   body: { padding: 18, gap: 14, paddingBottom: 48 },
   title: { fontSize: 28, fontWeight: "700", color: colors.ink },
@@ -51,6 +45,10 @@ export const styles = StyleSheet.create({
   },
   note: { fontSize: 13, lineHeight: 20, color: colors.muted },
 });
+export function useUi() {
+  const { colors } = useTheme();
+  return { colors, styles: useMemo(() => makeStyles(colors), [colors]) };
+}
 export function Screen({
   children,
   scroll = true,
@@ -58,6 +56,7 @@ export function Screen({
   children: ReactNode;
   scroll?: boolean;
 }) {
+  const { styles } = useUi();
   return (
     <SafeAreaView style={styles.screen} edges={["bottom", "left", "right"]}>
       {scroll ? (
@@ -84,6 +83,7 @@ export function Button({
   disabled?: boolean;
   secondary?: boolean;
 }) {
+  const { colors } = useUi();
   return (
     <Pressable
       accessibilityRole="button"
@@ -114,6 +114,7 @@ export function Button({
   );
 }
 export function Field({ label, ...props }: TextInputProps & { label: string }) {
+  const { styles } = useUi();
   return (
     <View style={{ gap: 5 }}>
       <Text style={styles.label}>{label}</Text>

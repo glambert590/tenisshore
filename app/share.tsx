@@ -5,9 +5,10 @@ import { useCatalog } from "../src/data/context";
 import { shareBatches } from "../src/domain/catalog";
 import type { Product } from "../src/domain/types";
 import { openWhatsApp, prepareShare } from "../src/services/share";
-import { Button, Screen, reportError, styles } from "../src/components/ui";
+import { Button, Screen, reportError, useUi } from "../src/components/ui";
 
 export default function ShareScreen() {
+  const { styles } = useUi();
   const { codes } = useLocalSearchParams<{ codes?: string }>();
   const repo = useCatalog();
   const [batches, setBatches] = useState<Product[][]>([]),
