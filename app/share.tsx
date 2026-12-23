@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useState } from "react";
-import { Image, Switch, Text, View } from "react-native";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { Switch, Text, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCatalog } from "../src/data/context";
 import { catalogPhotoBatches, shareBatches, productKey } from "../src/domain/catalog";
@@ -14,8 +14,8 @@ export default function ShareScreen() {
   const [products, setProducts] = useState<Product[]>([]),
     [excluded, setExcluded] = useState<Product[]>([]);
   const [index, setIndex] = useState(0),
-    [busy, setBusy] = useState(false),
-    [images, setImages] = useState<string[]>([]);
+    [busy, setBusy] = useState(false);
+  const sending = useRef(false);
   const [includeAdditional, setIncludeAdditional] = useState(false);
   const batches = useMemo(() => catalogPhotoBatches(products, includeAdditional), [products, includeAdditional]);
   const hasAdditional = products.some((product) => product.extraPhotoPaths?.length);
@@ -35,25 +35,18 @@ export default function ShareScreen() {
       return () => { active = false; };
     }, [repo, codes]),
   );
-  async function prepare() {
-    const batch = batches[index];
-    if (!batch) return;
-    setBusy(true);
-    try {
-      setImages(await prepareShare(batch));
-    } catch (error) {
-      reportError(error);
-    } finally {
-      setBusy(false);
-    }
-  }
   async function send() {
+    const batch = batches[index];
+    if (!batch || sending.current) return;
+    sending.current = true;
     setBusy(true);
     try {
+      const images = await prepareShare(batch);
       await openWhatsApp(images);
     } catch (error) {
       reportError(error);
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }
@@ -83,7 +76,6 @@ export default function ShareScreen() {
               onValueChange={(value) => {
                 setIncludeAdditional(value);
                 setIndex(0);
-                setImages([]);
               }}
             />
           </View>
@@ -95,34 +87,24 @@ export default function ShareScreen() {
           No hay productos completos con disponibilidad para compartir.
         </Text>
       ) : (
-        <Panel title="Vista previa">
-          <Text style={styles.note}>Prepara las imágenes y elige el contacto en WhatsApp.</Text>
+        <Panel title="Enviar fotos">
+          <Text style={styles.note} accessibilityLiveRegion="polite">
+            {busy ? "Preparando las fotos…" : "Elige el contacto y confirma el envío en WhatsApp."}
+          </Text>
           <Button
-            title={busy ? "Preparando…" : "Preparar imágenes de este lote"}
-            onPress={prepare}
-            disabled={busy}
-          />
-          {images.map((uri) => (
-            <Image
-              key={uri}
-              source={{ uri }}
-              style={{ width: "100%", height: 300 }}
-              resizeMode="contain"
-              accessibilityLabel="Vista previa del producto para compartir"
-            />
-          ))}
-          <Button
-            title="Abrir WhatsApp con este lote"
+            title={busy ? "Preparando…" : "Compartir por WhatsApp"}
             onPress={send}
-            disabled={busy || !images.length}
+            disabled={busy || !batches[index]?.length}
           />
+          {index > 0 && (
+            <Button title="Lote anterior" secondary onPress={() => setIndex(index - 1)} disabled={busy} />
+          )}
           {index + 1 < batches.length && (
             <Button
               title="Pasar al siguiente lote"
               secondary
               onPress={() => {
                 setIndex(index + 1);
-                setImages([]);
               }}
               disabled={busy}
             />
