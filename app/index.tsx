@@ -146,13 +146,13 @@ export default function CatalogScreen() {
             <View style={home.actions}>
               <View style={{ flex: 1 }}>
                 <Button
-                  title="Añadir fotos"
+                  title="Importar fichas"
                   onPress={() => router.push("/imports")}
                 />
               </View>
               <View style={{ flex: 1 }}>
                 <Button
-                  title="Nuevo modelo"
+                  title="Añadir manualmente"
                   secondary
                   onPress={() => router.push("/product")}
                 />

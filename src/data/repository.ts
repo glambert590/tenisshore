@@ -78,6 +78,11 @@ export class CatalogRepository {
   save(product: Product): Promise<void> {
     return this.exclusive(() => this.transaction(() => this.put(product)));
   }
+  deleteProduct(code: string): Promise<void> {
+    return this.exclusive(() =>
+      this.db.run("DELETE FROM products WHERE code = ?", [normalizeCode(code)]),
+    );
+  }
   saveDraft(draft: ImportDraft): Promise<void> {
     return this.exclusive(() =>
       this.db.run(
