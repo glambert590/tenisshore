@@ -20,7 +20,7 @@ permissions:
 
 concurrency:
   group: preview-apk-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   build:
@@ -31,6 +31,10 @@ jobs:
       startsWith(github.ref, 'refs/heads/fix/')
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    outputs:
+      artifact_name: ${{ steps.download.outputs.artifact_name }}
+      apk_path: ${{ steps.download.outputs.apk_path }}
+      checksum_path: ${{ steps.download.outputs.checksum_path }}
     env:
       EXPO_NO_TELEMETRY: '1'
     steps:
@@ -67,3 +71,48 @@ jobs:
             ${{ steps.download.outputs.checksum_path }}
           if-no-files-found: error
           retention-days: 30
+
+  publish:
+    name: Publicar APK en GitHub Releases
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}
+      - name: Publicar la versión si aún no existe
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          APK: ${{ needs.build.outputs.apk_path }}
+          CHECKSUM: ${{ needs.build.outputs.checksum_path }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$APK" =~ ^tenisshore-([0-9]+\.[0-9]+\.[0-9]+)-arm-universal\.apk$ ]]; then
+            echo "::error::La publicación requiere una versión estable en app.json."
+            exit 1
+          fi
+          version="${BASH_REMATCH[1]}"
+          tag="v$version"
+          sha256sum --check "$CHECKSUM"
+          releases=$(gh api --paginate "repos/$GH_REPO/releases" --jq ".[].tag_name")
+          if grep -Fxq "$tag" <<< "$releases"; then
+            echo "Ya existe una publicación para $tag. Aumenta la versión para publicar otro APK."
+            exit 0
+          fi
+          refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$tag" <<< "$refs"; then
+            tagged_commit=$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)
+            if [[ "$tagged_commit" != "$GITHUB_SHA" ]]; then
+              echo "::error::La etiqueta $tag apunta a otro commit."
+              exit 1
+            fi
+          fi
+          gh release create "$tag" "$APK" "$CHECKSUM" \
+            --target "$GITHUB_SHA" \
+            --title "Tenisshore $version" \
+            --generate-notes
