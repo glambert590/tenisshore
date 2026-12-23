@@ -39,12 +39,6 @@ export function CatalogCard({
       : incomplete
         ? "#8A4B08"
         : colors.accent;
-  const statusBg =
-    !hasStock && product.availabilityKnown
-      ? "#EDF0EE"
-      : incomplete
-        ? "#FFF1DA"
-        : "#E5F3EB";
   return (
     <View
       style={[
@@ -75,48 +69,27 @@ export function CatalogCard({
           ) : (
             <Text style={card.placeholder}>Foto pendiente</Text>
           )}
+          {!!product.extraPhotoPaths?.length && (
+            <Text style={card.photoCount}>+{product.extraPhotoPaths.length} fotos</Text>
+          )}
         </View>
         <View style={card.body}>
-          {!!product.extraPhotoPaths?.length && (
-            <Text style={card.code}>+{product.extraPhotoPaths.length} fotos</Text>
-          )}
           <Text style={card.brand} numberOfLines={1}>
             {product.brand ?? "Marca pendiente"}
           </Text>
-          <Text style={card.code} numberOfLines={1}>
-            {product.code}
-          </Text>
-          <Text style={card.price}>
-            {product.priceCents === null
-              ? "Precio pendiente"
-              : `$${(product.priceCents / 100).toFixed(2)}`}
-            <Text style={card.currency}>
-              {product.priceCents === null ? "" : " USD"}
-            </Text>
-          </Text>
-          <View style={[card.badge, { backgroundColor: statusBg }]}>
-            <Text
-              style={{ color: statusColor, fontSize: 11, fontWeight: "600" }}
-            >
-              {status}
+          <View style={card.detailRow}>
+            <Text style={card.code} numberOfLines={1}>{product.code}</Text>
+            <Text style={card.status} numberOfLines={1}>
+              <Text style={{ color: statusColor }}>{status}</Text>
             </Text>
           </View>
-          <Text style={card.sizes} numberOfLines={2}>
+          <Text style={card.sizes} numberOfLines={1}>
             {!product.availabilityKnown
               ? "Tallas por confirmar"
               : product.availableSizes.length
                 ? `Tallas ${product.availableSizes.join(" · ")}`
                 : "Sin tallas disponibles"}
           </Text>
-          {product.updatedAt && (
-            <Text
-              style={card.updated}
-              accessibilityLabel={`Disponibilidad actualizada ${new Date(product.updatedAt).toLocaleString("es")}`}
-              numberOfLines={1}
-            >
-              Act. {new Date(product.updatedAt).toLocaleDateString("es")}
-            </Text>
-          )}
         </View>
       </Pressable>
       <Pressable
@@ -140,14 +113,20 @@ export function CatalogCard({
           </Text>
         </View>
       </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Compartir modelo ${product.code}`}
-        onPress={onShare}
-        style={({ pressed }) => [card.share, { opacity: pressed ? 0.6 : 1 }]}
-      >
-        <Text style={card.shareText}>Compartir</Text>
-      </Pressable>
+      <View style={card.footer}>
+        <Text style={card.price} numberOfLines={1}>
+          {product.priceCents === null ? "Sin precio" : `$${(product.priceCents / 100).toFixed(2)}`}
+          {product.priceCents !== null && <Text style={card.currency}> USD</Text>}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Compartir modelo ${product.code}`}
+          onPress={onShare}
+          style={({ pressed }) => [card.share, pressed && { opacity: 0.6 }]}
+        >
+          <Text style={card.shareText}>Compartir</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -155,28 +134,28 @@ export function CatalogCard({
 const makeCard = (colors: PaletteColors) => StyleSheet.create({
   container: { backgroundColor: "white", borderRadius: 18, overflow: "hidden" },
   photo: {
-    height: 134,
-    backgroundColor: "#F8FAF8",
+    aspectRatio: 1,
+    backgroundColor: colors.tint,
     justifyContent: "center",
     alignItems: "center",
-    padding: 10,
   },
   image: { width: "100%", height: "100%" },
   placeholder: { color: colors.muted, fontSize: 12 },
-  body: { padding: 12, gap: 5 },
-  brand: { color: colors.muted, fontSize: 12, fontWeight: "500" },
-  code: { fontSize: 16, color: colors.ink, fontWeight: "700" },
-  price: { fontSize: 19, fontWeight: "700", color: colors.accent },
-  currency: { fontSize: 10, color: colors.muted, fontWeight: "500" },
-  badge: {
-    alignSelf: "flex-start",
-    borderRadius: 6,
-    paddingHorizontal: 7,
-    paddingVertical: 4,
-    marginTop: 2,
+  body: { paddingHorizontal: 10, paddingTop: 9, gap: 3 },
+  brand: { color: colors.ink, fontSize: 14, fontWeight: "700" },
+  detailRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4 },
+  code: { fontSize: 12, color: colors.muted, fontWeight: "600", flexShrink: 1 },
+  status: { fontSize: 10, fontWeight: "600", flexShrink: 1 },
+  sizes: { color: colors.muted, fontSize: 11, lineHeight: 16 },
+  price: { fontSize: 16, fontWeight: "700", color: colors.accent, flexShrink: 1 },
+  currency: { fontSize: 9, color: colors.muted, fontWeight: "500" },
+  photoCount: {
+    position: "absolute", left: 8, bottom: 8, paddingHorizontal: 6,
+    paddingVertical: 3, borderRadius: 6, backgroundColor: "white",
+    color: colors.ink, fontSize: 10, fontWeight: "600",
   },
-  sizes: { color: colors.muted, fontSize: 11, lineHeight: 17, minHeight: 34 },
-  updated: { color: colors.muted, fontSize: 10, marginTop: 2 },
+  footer: { flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+    paddingHorizontal: 10, gap: 2 },
   selectTarget: {
     position: "absolute",
     right: 2,
@@ -198,8 +177,7 @@ const makeCard = (colors: PaletteColors) => StyleSheet.create({
     minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
-    borderTopWidth: 1,
-    borderColor: "#E9EFEB",
+    paddingLeft: 4,
   },
   shareText: { color: colors.accent, fontSize: 12, fontWeight: "600" },
 });
