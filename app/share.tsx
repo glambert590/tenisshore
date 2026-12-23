@@ -5,7 +5,7 @@ import { useCatalog } from "../src/data/context";
 import { shareBatches, productKey } from "../src/domain/catalog";
 import type { Product } from "../src/domain/types";
 import { openWhatsApp, prepareShare } from "../src/services/share";
-import { Button, Screen, reportError, useUi } from "../src/components/ui";
+import { Button, PageHeader, Panel, Screen, reportError, useUi } from "../src/components/ui";
 
 export default function ShareScreen() {
   const { styles } = useUi();
@@ -51,7 +51,7 @@ export default function ShareScreen() {
   }
   return (
     <Screen>
-      <Text style={styles.title}>Listos para el cliente</Text>
+      <PageHeader title="Compartir catálogo" detail={batches.length ? `Lote ${index + 1} de ${batches.length} · ${batches[index]?.length ?? 0} productos` : undefined} />
       {excluded.length > 0 && (
         <View style={styles.card}>
           <Text style={styles.label}>
@@ -68,15 +68,8 @@ export default function ShareScreen() {
           No hay productos completos con disponibilidad para compartir.
         </Text>
       ) : (
-        <>
-          <Text style={styles.subtitle}>
-            Lote {index + 1} de {batches.length} · {batches[index]?.length ?? 0}{" "}
-            productos
-          </Text>
-          <Text style={styles.note}>
-            Elegirás el contacto y confirmarás el envío dentro de WhatsApp.
-            Puedes revisar aquí las imágenes preparadas.
-          </Text>
+        <Panel title="Vista previa">
+          <Text style={styles.note}>Prepara las imágenes y elige el contacto en WhatsApp.</Text>
           <Button
             title={busy ? "Preparando…" : "Preparar imágenes de este lote"}
             onPress={prepare}
@@ -111,7 +104,7 @@ export default function ShareScreen() {
             Volver de WhatsApp no confirma que el mensaje se haya enviado o
             entregado.
           </Text>
-        </>
+        </Panel>
       )}
     </Screen>
   );

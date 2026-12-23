@@ -19,6 +19,8 @@ import { ImageCropper } from "../src/components/ImageCropper";
 import { TableEditor } from "../src/components/TableEditor";
 import {
   Button,
+  PageHeader,
+  Panel,
   Field,
   Screen,
   confirm,
@@ -197,11 +199,9 @@ export default function ImportsScreen() {
   }
   return (
     <Screen>
-      <Text style={styles.title}>Fotos y pendientes</Text>
-      <Text style={styles.subtitle}>
-        Revisa las fotos guardadas o añade un nuevo lote cuando lo necesites. La
-        galería se abre al pulsar uno de los botones de abajo.
-      </Text>
+      <PageHeader title="Fotos y pendientes"
+        detail={drafts.length ? `${drafts.length} fichas y tablas pendientes de aplicar` : "Importa fichas y tablas para actualizar tu catálogo."} />
+      <Panel title="Nueva importación">
       <Field
         label="Marca del lote de fotos (opcional)"
         value={batchBrand}
@@ -222,19 +222,17 @@ export default function ImportsScreen() {
           disabled={busy}
         />
       </View>
+      </Panel>
       {progress ? (
         <Text accessibilityLiveRegion="polite" style={styles.label}>
           {progress}
         </Text>
       ) : null}
-      <Text style={styles.note}>
-        Los borradores quedan guardados si cierras la app. Puedes importar
-        marcas por separado. Selecciona varias fotos y confirma la selección en
-        la galería. Android puede limitar cuántas fotos permite elegir por lote;
-        puedes añadir más después sin perder las anteriores.
-      </Text>
+      {drafts.length > 0 && (
+        <Text accessibilityRole="header" style={styles.sectionTitle}>Pendientes</Text>
+      )}
       {drafts.map((draft, i) => (
-        <View key={draft.id} style={styles.row}>
+        <View key={draft.id} style={[styles.card, styles.row]}>
           <Button
             title={`${i + 1}. ${draft.kind === "table" ? "Tabla" : draft.patch.code || "Ficha"} ${draft.reviewed ? "✓" : "pendiente"}`}
             secondary={activeId !== draft.id}
@@ -246,7 +244,7 @@ export default function ImportsScreen() {
           />
           <Button
             title="Descartar"
-            secondary
+            destructive
             onPress={() => discard(draft.id)}
             disabled={busy}
           />
