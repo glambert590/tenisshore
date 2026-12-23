@@ -15,6 +15,15 @@ import { useTheme, type PaletteColors } from "./Theme";
 
 const makeStyles = (colors: PaletteColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
+  backdrop: { ...StyleSheet.absoluteFillObject, overflow: "hidden" },
+  backdropTop: {
+    position: "absolute", top: -155, right: -130, width: 380, height: 380,
+    borderRadius: 190, backgroundColor: colors.tint, opacity: 0.65,
+  },
+  backdropBottom: {
+    position: "absolute", bottom: -190, left: -170, width: 420, height: 420,
+    borderRadius: 210, borderWidth: 34, borderColor: colors.tint, opacity: 0.55,
+  },
   body: { padding: 18, gap: 14, paddingBottom: 48 },
   title: { fontSize: 28, fontWeight: "700", color: colors.ink },
   subtitle: { fontSize: 16, color: colors.muted, lineHeight: 23 },
@@ -59,6 +68,10 @@ export function Screen({
   const { styles } = useUi();
   return (
     <SafeAreaView style={styles.screen} edges={["bottom", "left", "right"]}>
+      <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={styles.backdrop}>
+        <View style={styles.backdropTop} />
+        <View style={styles.backdropBottom} />
+      </View>
       {scroll ? (
         <ScrollView
           contentContainerStyle={styles.body}
