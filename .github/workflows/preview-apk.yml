@@ -3,16 +3,6 @@ name: APK de prueba
 on:
   push:
     branches: [main, 'feature/**', 'fix/**']
-    paths:
-      - .github/workflows/preview-apk.yml
-      - 'app/**'
-      - 'assets/**'
-      - 'src/**'
-      - 'modules/**'
-      - 'scripts/**'
-      - app.json
-      - package.json
-      - package-lock.json
   workflow_dispatch:
 
 permissions:
@@ -24,6 +14,9 @@ concurrency:
 
 jobs:
   build:
+    permissions:
+      contents: read
+      pull-requests: read
     if: >-
       github.ref == 'refs/heads/main' ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/development') ||
@@ -52,6 +45,11 @@ jobs:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
           log-accepted-android-sdk-licenses: false
       - uses: gradle/actions/setup-gradle@v4
+      - name: Aplicar versión del PR de publicación
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/select-release-version.mjs
       - run: npm ci
       - run: npm test && npm run typecheck && npm run lint
       - run: npx expo prebuild --platform android --no-install
