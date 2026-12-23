@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import {
   FlatList,
   Keyboard,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,14 +11,23 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import type { PaletteColors } from "../src/components/Theme";
 import { router, useFocusEffect } from "expo-router";
 import { useCatalog } from "../src/data/context";
 import type { Product } from "../src/domain/types";
 import { filterProducts } from "../src/domain/catalog";
 import { CatalogCard } from "../src/components/CatalogCard";
-import { Button, Screen, colors, reportError } from "../src/components/ui";
+import { Button, Screen, useUi, reportError } from "../src/components/ui";
 
 export default function CatalogScreen() {
+  const { colors } = useUi();
+  const home = useMemo(() => makeHome(colors), [colors]);
+  const [menu, setMenu] = useState(false);
+  function open(path: "/product" | "/imports" | "/settings") {
+    setMenu(false);
+    router.push(path);
+  }
   const repo = useCatalog();
   const { width, fontScale } = useWindowDimensions();
   const columns = width < 350 || fontScale >= 1.4 ? 1 : 2;
@@ -60,9 +70,6 @@ export default function CatalogScreen() {
   const brands = [
     ...new Set(products.map((p) => p.brand).filter((b): b is string => !!b)),
   ].sort();
-  const availableCount = products.filter(
-    (p) => p.availabilityKnown && p.availableSizes.length > 0,
-  ).length;
   const selectedCodes = visible
     .filter((p) => selected.has(p.code))
     .map((p) => p.code);
@@ -91,6 +98,39 @@ export default function CatalogScreen() {
   }
   return (
     <Screen scroll={false}>
+      <SafeAreaView edges={["top"]} style={home.toolbar}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Abrir menú"
+          onPress={() => setMenu(true)} style={home.menuButton}>
+          <Text style={home.menuIcon}>☰</Text>
+        </Pressable>
+        <Text style={home.title}>Tenisshore</Text>
+      </SafeAreaView>
+      <Modal visible={menu} transparent animationType="fade"
+        onRequestClose={() => setMenu(false)}>
+        <View style={home.overlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setMenu(false)}
+            accessibilityRole="button" accessibilityLabel="Cerrar menú" />
+          <SafeAreaView style={home.drawer} accessibilityViewIsModal>
+            <View style={home.drawerHeader}>
+              <Text style={home.title}>Tenisshore</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Cerrar menú lateral"
+                onPress={() => setMenu(false)} style={home.menuButton}>
+                <Text style={home.menuIcon}>×</Text>
+              </Pressable>
+            </View>
+            <ScrollView contentContainerStyle={home.menuItems}>
+              <Button title="Agregar producto" onPress={() => open("/product")} />
+              <Button title="Importar fichas y tablas" secondary onPress={() => open("/imports")} />
+              <Pressable accessibilityRole="button" accessibilityLabel={`Revisar pendientes (${pendingCount})`}
+                style={home.pendingLink} onPress={() => open("/imports")}>
+                <Text style={home.textAction}>Por revisar</Text>
+                <Text style={home.pendingCount}>{pendingCount}</Text>
+              </Pressable>
+              <Button title="Ajustes" secondary onPress={() => open("/settings")} />
+            </ScrollView>
+          </SafeAreaView>
+        </View>
+      </Modal>
       <FlatList
         key={columns}
         numColumns={columns}
@@ -106,58 +146,6 @@ export default function CatalogScreen() {
         keyboardDismissMode="on-drag"
         ListHeaderComponent={
           <View style={home.header}>
-            <View style={home.headingRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={home.title}>Tu catálogo</Text>
-                <Text style={home.subtitle}>Busca, selecciona y comparte.</Text>
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Ajustes"
-                onPress={() => router.push("/settings")}
-                style={home.utility}
-              >
-                <Text style={home.utilityText}>Ajustes</Text>
-              </Pressable>
-            </View>
-            <View style={home.metrics}>
-              <View style={home.metric}>
-                <Text style={home.metricValue}>{products.length}</Text>
-                <Text style={home.metricLabel}>Modelos</Text>
-              </View>
-              <View style={home.metric}>
-                <Text style={home.metricValue}>{availableCount}</Text>
-                <Text style={home.metricLabel}>Con tallas</Text>
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Revisar pendientes (${pendingCount})`}
-                onPress={() => router.push("/imports")}
-                style={[home.metric, home.pendingMetric]}
-              >
-                <Text style={[home.metricValue, { color: "#8A4B08" }]}>
-                  {pendingCount}
-                </Text>
-                <Text style={[home.metricLabel, { color: "#8A4B08" }]}>
-                  Pendientes ›
-                </Text>
-              </Pressable>
-            </View>
-            <View style={home.actions}>
-              <View style={{ flex: 1 }}>
-                <Button
-                  title="Añadir fotos"
-                  onPress={() => router.push("/imports")}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button
-                  title="Nuevo modelo"
-                  secondary
-                  onPress={() => router.push("/product")}
-                />
-              </View>
-            </View>
             <View style={home.searchRow}>
               <TextInput
                 accessibilityLabel="Buscar por código"
@@ -259,7 +247,7 @@ export default function CatalogScreen() {
             <Text style={home.emptyText}>
               {products.length
                 ? "Prueba otra marca o talla, o limpia los filtros."
-                : "Añade las fotos de tus modelos o crea una ficha manual. Los pendientes quedarán guardados para revisarlos después."}
+                : "Toca + para agregar tu primer producto."}
             </Text>
           </View>
         }
@@ -276,6 +264,11 @@ export default function CatalogScreen() {
           />
         )}
       />
+      <Pressable accessibilityRole="button" accessibilityLabel="Agregar producto"
+        style={[home.fab, selectedCodes.length > 0 && { bottom: 84 }]}
+        onPress={() => open("/product")}>
+        <Text style={home.plus}>+</Text>
+      </Pressable>
       {selectedCodes.length > 0 && (
         <View style={home.selectionBar}>
           <View style={{ flex: 1 }}>
@@ -298,42 +291,21 @@ export default function CatalogScreen() {
   );
 }
 
-const home = StyleSheet.create({
-  list: { padding: 18, gap: 12, paddingBottom: 28 },
+const makeHome = (colors: PaletteColors) => StyleSheet.create({
+  list: { padding: 18, gap: 12, paddingBottom: 96 },
   header: { gap: 12, paddingBottom: 4 },
-  headingRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  title: {
-    fontSize: 25,
-    fontWeight: "700",
-    color: colors.ink,
-    letterSpacing: -0.5,
-  },
-  subtitle: { fontSize: 12, color: colors.muted, marginTop: 4 },
-  utility: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    justifyContent: "center",
-    borderRadius: 12,
-    backgroundColor: "white",
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  utilityText: { fontSize: 12, fontWeight: "600", color: colors.ink },
-  metrics: { flexDirection: "row", gap: 8 },
-  metric: {
-    flex: 1,
-    padding: 12,
-    borderRadius: 14,
-    backgroundColor: "white",
-    borderWidth: 1,
-    borderColor: "#DCE6DF",
-    minHeight: 76,
-    justifyContent: "center",
-  },
-  pendingMetric: { backgroundColor: "#FFF3DF", borderColor: "#EDD6B1" },
-  metricValue: { fontSize: 23, fontWeight: "700", color: colors.accent },
-  metricLabel: { fontSize: 11, color: colors.muted, marginTop: 3 },
-  actions: { flexDirection: "row", gap: 10 },
+  toolbar: { flexDirection: "row", alignItems: "center", paddingHorizontal: 18, gap: 12 },
+  title: { fontSize: 25, fontWeight: "700", color: colors.ink },
+  menuButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
+  menuIcon: { fontSize: 25, color: colors.ink },
+  overlay: { flex: 1, backgroundColor: "#14203177" },
+  drawer: { flex: 1, width: "82%", maxWidth: 360, backgroundColor: colors.bg },
+  drawerHeader: { paddingHorizontal: 18, paddingVertical: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  menuItems: { padding: 18, gap: 12 },
+  pendingLink: { minHeight: 50, paddingHorizontal: 14, borderRadius: 14, backgroundColor: colors.tint, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  pendingCount: { fontSize: 18, fontWeight: "700", color: colors.accent },
+  fab: { position: "absolute", right: 20, bottom: 20, width: 60, height: 60, borderRadius: 30, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center", elevation: 5, zIndex: 1 },
+  plus: { fontSize: 36, lineHeight: 39, color: "white" },
   searchRow: { flexDirection: "row", gap: 10 },
   input: {
     height: 48,
@@ -345,7 +317,7 @@ const home = StyleSheet.create({
     fontSize: 15,
     color: colors.ink,
   },
-  warning: { fontSize: 12, color: colors.warning },
+  warning: { fontSize: 12, color: "#8A4B08" },
   brands: { gap: 8 },
   brand: {
     minHeight: 44,

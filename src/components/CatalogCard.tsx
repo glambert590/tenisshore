@@ -2,7 +2,9 @@ import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import type { Product } from "../domain/types";
 import { missingFields } from "../domain/catalog";
 import { photoUri } from "../services/files";
-import { colors } from "./ui";
+import { useMemo } from "react";
+import type { PaletteColors } from "./Theme";
+import { useUi } from "./ui";
 
 export function CatalogCard({
   product,
@@ -19,6 +21,8 @@ export function CatalogCard({
   onSelect: () => void;
   onShare: () => void;
 }) {
+  const { colors } = useUi();
+  const card = useMemo(() => makeCard(colors), [colors]);
   const hasStock =
     product.availabilityKnown && product.availableSizes.length > 0;
   const incomplete = missingFields(product).length > 0;
@@ -33,7 +37,7 @@ export function CatalogCard({
     !hasStock && product.availabilityKnown
       ? colors.muted
       : incomplete
-        ? colors.warning
+        ? "#8A4B08"
         : colors.accent;
   const statusBg =
     !hasStock && product.availabilityKnown
@@ -148,7 +152,7 @@ export function CatalogCard({
   );
 }
 
-const card = StyleSheet.create({
+const makeCard = (colors: PaletteColors) => StyleSheet.create({
   container: { backgroundColor: "white", borderRadius: 18, overflow: "hidden" },
   photo: {
     height: 134,

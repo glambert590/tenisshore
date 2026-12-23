@@ -14,10 +14,11 @@ import {
   Field,
   Screen,
   reportError,
-  styles,
+  useUi,
 } from "../src/components/ui";
 
 export default function ProductScreen() {
+  const { styles } = useUi();
   const { code: existingCode } = useLocalSearchParams<{ code?: string }>();
   const repo = useCatalog();
   const [original, setOriginal] = useState<Product | null>(null);

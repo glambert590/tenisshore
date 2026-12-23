@@ -5,7 +5,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { nativeApi } from "../../modules/tenisshore-native";
-import { Button, reportError, styles } from "./ui";
+import { Button, reportError, useUi } from "./ui";
 
 type Frame = { left: number; top: number; right: number; bottom: number };
 type Drag = {
@@ -26,6 +26,7 @@ export function ImageCropper({ uri, width, height, onApply, onCancel }: {
   onApply: (uri: string) => Promise<void>;
   onCancel: () => void;
 }) {
+  const { styles, colors } = useUi();
   const screen = useWindowDimensions();
   const [frame, setFrame] = useState<Frame>(full);
   const [busy, setBusy] = useState(false);
@@ -93,7 +94,7 @@ export function ImageCropper({ uri, width, height, onApply, onCancel }: {
   const selectionHeight = (frame.bottom - frame.top) * previewHeight;
   return (
     <Modal visible animationType="slide" onRequestClose={() => { if (!busy) onCancel(); }}>
-      <SafeAreaView style={cropStyles.screen}>
+      <SafeAreaView style={[cropStyles.screen, { backgroundColor: colors.bg }]}>
         <View style={cropStyles.header}>
           <Text style={styles.title}>Recortar imagen</Text>
           <Text style={styles.note}>Arrastra el marco para moverlo. Ajusta el tamaño desde los bordes o las esquinas.</Text>
