@@ -8,6 +8,8 @@ import { useCatalog } from "../src/data/context";
 import { exportBackup, restoreBackup } from "../src/services/backup";
 import {
   Button,
+  PageHeader,
+  Panel,
   Screen,
   confirm,
   reportError,
@@ -112,9 +114,8 @@ export default function SettingsScreen() {
   }
   return (
     <Screen>
-      <Text style={styles.title}>Ajustes</Text>
-      <View style={styles.card}>
-        <Text style={styles.label}>Paleta de colores</Text>
+      <PageHeader title="Ajustes" detail={`Tenisshore · versión ${version}`} />
+      <Panel title="Paleta de colores">
         <View style={styles.row}>
           {(Object.keys(palettes) as (keyof typeof palettes)[]).map((key) => (
             <Pressable key={key} accessibilityRole="radio"
@@ -124,15 +125,16 @@ export default function SettingsScreen() {
                 flexDirection: "row", alignItems: "center", borderWidth: 1,
                 borderColor: key === palette ? colors.accent : colors.border,
                 backgroundColor: key === palette ? colors.tint : "white" }}>
-              <View style={{ width: 17, height: 17, borderRadius: 9, backgroundColor: palettes[key].accent }} />
+              <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: palettes[key].accent }} />
               <Text style={styles.label}>{palettes[key].name}</Text>
             </Pressable>
           ))}
         </View>
-      </View>
-      <Text style={styles.label}>Versión {version}</Text>
+      </Panel>
+      <Panel title="Actualizaciones">
       <Button title="Buscar actualización" onPress={checkUpdate} disabled={busy} />
-      <Text style={styles.label}>Copias de seguridad</Text>
+      </Panel>
+      <Panel title="Copias de seguridad">
       <Text style={styles.subtitle}>
         Los datos están en este teléfono. Guarda una copia fuera de la app antes
         de cambiar de teléfono o desinstalarla.
@@ -152,6 +154,7 @@ export default function SettingsScreen() {
         La restauración valida los datos y las fotos antes de sustituir el
         catálogo. Cancelar el selector de compartir no guarda una copia.
       </Text>
+      </Panel>
     </Screen>
   );
 }

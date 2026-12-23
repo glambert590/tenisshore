@@ -103,7 +103,7 @@ export default function CatalogScreen() {
           onPress={() => setMenu(true)} style={home.menuButton}>
           <Text style={home.menuIcon}>☰</Text>
         </Pressable>
-        <Text style={home.title}>Tenisshore</Text>
+        <Text accessibilityRole="header" style={home.wordmark}>Tenisshore</Text>
       </SafeAreaView>
       <Modal visible={menu} transparent animationType="fade"
         onRequestClose={() => setMenu(false)}>
@@ -146,6 +146,7 @@ export default function CatalogScreen() {
         keyboardDismissMode="on-drag"
         ListHeaderComponent={
           <View style={home.header}>
+            <Text accessibilityRole="header" style={home.title}>Catálogo</Text>
             <View style={home.searchRow}>
               <TextInput
                 accessibilityLabel="Buscar por código"
@@ -293,10 +294,11 @@ export default function CatalogScreen() {
 
 const makeHome = (colors: PaletteColors) => StyleSheet.create({
   list: { padding: 18, gap: 12, paddingBottom: 96 },
-  header: { gap: 12, paddingBottom: 4 },
-  toolbar: { flexDirection: "row", alignItems: "center", paddingHorizontal: 18, gap: 12 },
+  header: { gap: 12, paddingBottom: 6 },
+  toolbar: { flexDirection: "row", alignItems: "center", paddingHorizontal: 18, paddingBottom: 8, gap: 9 },
+  wordmark: { fontSize: 31, fontWeight: "900", letterSpacing: -1.25, color: colors.ink },
   title: { fontSize: 25, fontWeight: "700", color: colors.ink },
-  menuButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
+  menuButton: { width: 48, height: 48, backgroundColor: colors.tint, borderRadius: 15, alignItems: "center", justifyContent: "center" },
   menuIcon: { fontSize: 25, color: colors.ink },
   overlay: { flex: 1, backgroundColor: "#14203177" },
   drawer: { flex: 1, width: "82%", maxWidth: 360, backgroundColor: colors.bg },

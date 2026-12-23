@@ -10,6 +10,8 @@ import { chooseGalleryPhotos, withGalleryPhotos } from "../src/services/gallery"
 import { photoUri } from "../src/services/files";
 import {
   Button,
+  PageHeader,
+  Panel,
   confirm,
   Field,
   Screen,
@@ -170,16 +172,16 @@ export default function ProductScreen() {
     .filter((uri) => !removedPhotos.includes(uri));
   return (
     <Screen>
-      <Text style={styles.title}>
-        {existingCode ? `Modelo ${existingCode}` : "Nuevo modelo"}
-      </Text>
-      <View style={styles.card}>
+      <PageHeader title={existingCode ? `Modelo ${existingCode}` : "Nuevo modelo"}
+        detail={original?.brand ?? undefined} />
+      <Panel title="Galería">
         <ProductGallery title="Fotos del producto"
           uris={[...savedPhotos, ...pendingPhotos]}
           onPhotoOptions={photoOptions} shareDisabled={busy} />
         <Button title="Añadir fotos" secondary onPress={addPhotos}
           disabled={busy || !loaded} />
-      </View>
+      </Panel>
+      <Panel title="Datos del producto">
       <Field
         label="Código"
         value={code}
@@ -202,6 +204,8 @@ export default function ProductScreen() {
         keyboardType="decimal-pad"
         placeholder="Ej. 35.00"
       />
+      </Panel>
+      <Panel title="Existencias">
       <View style={styles.row}>
         <Switch
           value={known}
@@ -228,13 +232,14 @@ export default function ProductScreen() {
         Si la disponibilidad está confirmada y dejas las tallas vacías, el
         modelo queda sin existencias.
       </Text>
+      </Panel>
       <Button
         title={busy ? "Guardando…" : "Guardar modelo"}
         onPress={save}
         disabled={busy || !loaded}
       />
       {original && (
-        <Button title="Eliminar producto" secondary onPress={deleteProduct} disabled={busy} />
+        <Button title="Eliminar producto" destructive onPress={deleteProduct} disabled={busy} />
       )}
     </Screen>
   );
