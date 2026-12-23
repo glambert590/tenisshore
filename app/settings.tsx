@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Alert, Linking, Text } from "react-native";
+import { Alert, Linking, Pressable, Text, View } from "react-native";
 import * as Picker from "expo-document-picker";
 import * as Sharing from "expo-sharing";
+import { palettes, useTheme } from "../src/components/Theme";
 import config from "../app.json";
 import { useCatalog } from "../src/data/context";
 import { exportBackup, restoreBackup } from "../src/services/backup";
@@ -10,7 +11,7 @@ import {
   Screen,
   confirm,
   reportError,
-  styles,
+  useUi,
 } from "../src/components/ui";
 const releases = "https://github.com/glambert590/tenisshore/releases";
 const version = config.expo.version;
@@ -24,6 +25,8 @@ function newerVersion(tag: string) {
 }
 
 export default function SettingsScreen() {
+  const { styles, colors } = useUi();
+  const { palette, setPalette } = useTheme();
   const repo = useCatalog();
   const [busy, setBusy] = useState(false);
   async function checkUpdate() {
@@ -110,6 +113,23 @@ export default function SettingsScreen() {
   return (
     <Screen>
       <Text style={styles.title}>Ajustes</Text>
+      <View style={styles.card}>
+        <Text style={styles.label}>Paleta de colores</Text>
+        <View style={styles.row}>
+          {(Object.keys(palettes) as (keyof typeof palettes)[]).map((key) => (
+            <Pressable key={key} accessibilityRole="radio"
+              accessibilityState={{ checked: key === palette }}
+              onPress={() => { void setPalette(key).catch(reportError); }}
+              style={{ minHeight: 48, padding: 10, gap: 7, borderRadius: 12,
+                flexDirection: "row", alignItems: "center", borderWidth: 1,
+                borderColor: key === palette ? colors.accent : colors.border,
+                backgroundColor: key === palette ? colors.tint : "white" }}>
+              <View style={{ width: 17, height: 17, borderRadius: 9, backgroundColor: palettes[key].accent }} />
+              <Text style={styles.label}>{palettes[key].name}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
       <Text style={styles.label}>Versión {version}</Text>
       <Button title="Buscar actualización" onPress={checkUpdate} disabled={busy} />
       <Text style={styles.label}>Copias de seguridad</Text>

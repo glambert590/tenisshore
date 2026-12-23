@@ -202,3 +202,12 @@ test("automatic card refresh replaces only recognized stock and price for a veri
   assert.deepEqual(updated, { ...product, priceCents: 3500, availableSizes: [38, 39], updatedAt: updated.updatedAt });
   assert.ok(updated.updatedAt);
 });
+
+test("deleting a product uses the exact code and keeps neighboring products", async () => {
+  const repo = setup();
+  await repo.init();
+  await repo.save(blankProduct("71.1"));
+  await repo.save(blankProduct("71.10"));
+  await repo.deleteProduct("71.10");
+  assert.deepEqual((await repo.list()).map((product) => product.code), ["71.1"]);
+});

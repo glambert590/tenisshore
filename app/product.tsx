@@ -1,23 +1,24 @@
 import { useEffect, useState } from "react";
-import { Image, Switch, Text, View } from "react-native";
+import { Alert, Switch, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import * as Picker from "expo-image-picker";
 import * as Sharing from "expo-sharing";
 import { useCatalog } from "../src/data/context";
 import { blankProduct, normalizeCode, parsePrice } from "../src/domain/catalog";
 import type { Product } from "../src/domain/types";
 import { ProductGallery } from "../src/components/ProductGallery";
 import { chooseGalleryPhotos, withGalleryPhotos } from "../src/services/gallery";
-import { photoUri, savePhoto } from "../src/services/files";
+import { photoUri } from "../src/services/files";
 import {
   Button,
+  confirm,
   Field,
   Screen,
   reportError,
-  styles,
+  useUi,
 } from "../src/components/ui";
 
 export default function ProductScreen() {
+  const { styles } = useUi();
   const { code: existingCode } = useLocalSearchParams<{ code?: string }>();
   const repo = useCatalog();
   const [original, setOriginal] = useState<Product | null>(null);
@@ -26,10 +27,10 @@ export default function ProductScreen() {
     [price, setPrice] = useState(""),
     [sizes, setSizes] = useState("");
   const [known, setKnown] = useState(false),
-    [image, setImage] = useState<string | null>(null),
     [busy, setBusy] = useState(false),
     [loaded, setLoaded] = useState(!existingCode);
   const [pendingPhotos, setPendingPhotos] = useState<string[]>([]);
+  const [removedPhotos, setRemovedPhotos] = useState<string[]>([]);
   useEffect(() => {
     if (existingCode)
       repo
@@ -49,17 +50,30 @@ export default function ProductScreen() {
         })
         .catch(reportError);
   }, [existingCode, repo]);
-  async function choosePhoto() {
+  async function deleteProduct() {
+    if (!original || busy) return;
+    setBusy(true);
     try {
-      const result = await Picker.launchImageLibraryAsync({
-        mediaTypes: ["images"],
-        allowsEditing: true,
-        quality: 1,
-      });
-      if (!result.canceled) setImage(result.assets[0].uri);
+      if (await confirm("Eliminar producto", `¿Eliminar el modelo ${original.code} del catálogo?`)) {
+        await repo.deleteProduct(original.code);
+        router.back();
+      }
     } catch (error) {
       reportError(error);
+    } finally {
+      setBusy(false);
     }
+  }
+  function photoOptions(uri: string) {
+    const pending = pendingPhotos.includes(uri);
+    Alert.alert("Foto del producto", undefined, [
+      ...(pending ? [] : [{ text: "Compartir", onPress: () => void shareExtraPhoto(uri) }]),
+      { text: "Quitar foto", style: "destructive", onPress: () => {
+        if (pending) setPendingPhotos((photos) => photos.filter((photo) => photo !== uri));
+        else setRemovedPhotos((photos) => [...photos, uri]);
+      } },
+      { text: "Cancelar", style: "cancel" },
+    ]);
   }
   async function shareExtraPhoto(uri: string) {
     setBusy(true);
@@ -73,7 +87,7 @@ export default function ProductScreen() {
       setBusy(false);
     }
   }
-  async function chooseExtraPhotos() {
+  async function addPhotos() {
     setBusy(true);
     try {
       const uris = await chooseGalleryPhotos();
@@ -114,19 +128,23 @@ export default function ProductScreen() {
         throw new Error(
           "Activa «Disponibilidad confirmada» para guardar tallas.",
         );
-      const photos = image ? await savePhoto(image) : {};
       const changed =
         known !== original?.availabilityKnown ||
         parsedSizes.join(",") !== (original?.availableSizes ?? []).join(",");
       await withGalleryPhotos(pendingPhotos, async (additional) => {
         const existing = original ?? blankProduct(key);
-        const extraPhotoPaths = [...(existing.extraPhotoPaths ?? []), ...additional];
-        const firstPhoto = !image && !existing.photoPath ? extraPhotoPaths.shift() : undefined;
+        const kept = (existing.extraPhotoPaths ?? []).filter(
+          (path) => !removedPhotos.includes(photoUri(path)!),
+        );
+        const extraPhotoPaths = [...kept, ...additional];
+        const previousMain = existing.photoPath && !removedPhotos.includes(photoUri(existing.photoPath)!)
+          ? existing.photoPath : null;
+        const photoPath = previousMain ?? extraPhotoPaths.shift() ?? null;
         await repo.save({
           ...existing,
-          ...photos,
-          ...(firstPhoto && { photoPath: firstPhoto, thumbnailPath: null }),
-          ...(extraPhotoPaths.length || existing.extraPhotoPaths ? { extraPhotoPaths } : {}),
+          photoPath,
+          thumbnailPath: previousMain ? existing.thumbnailPath : null,
+          extraPhotoPaths,
           code: key,
           verified: true,
           brand: brand.trim() || null,
@@ -146,56 +164,21 @@ export default function ProductScreen() {
       setBusy(false);
     }
   }
-  const displayed = image ?? photoUri(original?.photoPath ?? null);
+  const savedPhotos = [original?.photoPath, ...(original?.extraPhotoPaths ?? [])]
+    .flatMap((path) => path ? [photoUri(path)!] : [])
+    .filter((uri) => !removedPhotos.includes(uri));
   return (
     <Screen>
       <Text style={styles.title}>
         {existingCode ? `Modelo ${existingCode}` : "Nuevo modelo"}
       </Text>
-      {!existingCode && (
-        <View style={styles.card}>
-          <Button
-            title="Fotos y pendientes"
-            onPress={() => router.replace("/imports")}
-            disabled={busy}
-          />
-          <Text style={styles.note}>
-            Revisa lo que falta por guardar o entra para añadir varias fotos de
-            tu catálogo. Tú eliges cuándo abrir la galería.
-          </Text>
-        </View>
-      )}
-      {!existingCode && (
-        <Text style={styles.label}>O añadir un solo modelo manualmente</Text>
-      )}
-      {displayed && (
-        <Image
-          source={{ uri: displayed }}
-          style={{ width: "100%", height: 230 }}
-          resizeMode="contain"
-          accessibilityLabel="Foto del producto"
-        />
-      )}
-      <Button
-        title="Elegir foto de este modelo"
-        secondary
-        onPress={choosePhoto}
-        disabled={busy || !loaded}
-      />
-      {existingCode && (
-        <>
-          <ProductGallery onShare={shareExtraPhoto} shareDisabled={busy || pendingPhotos.length > 0} uris={[
-            ...(original?.extraPhotoPaths ?? []).map((path) => photoUri(path)!),
-            ...pendingPhotos,
-          ]} />
-          <Button title="Añadir fotos adicionales" secondary onPress={chooseExtraPhotos}
-            disabled={busy || !loaded} />
-        </>
-      )}
-      <Text style={styles.note}>
-        Recorta las etiquetas antiguas de precio o tallas para compartir solo
-        los datos actuales.
-      </Text>
+      <View style={styles.card}>
+        <ProductGallery title="Fotos del producto"
+          uris={[...savedPhotos, ...pendingPhotos]}
+          onPhotoOptions={photoOptions} shareDisabled={busy} />
+        <Button title="Añadir fotos" secondary onPress={addPhotos}
+          disabled={busy || !loaded} />
+      </View>
       <Field
         label="Código único"
         value={code}
@@ -249,6 +232,9 @@ export default function ProductScreen() {
         onPress={save}
         disabled={busy || !loaded}
       />
+      {original && (
+        <Button title="Eliminar producto" secondary onPress={deleteProduct} disabled={busy} />
+      )}
     </Screen>
   );
 }
