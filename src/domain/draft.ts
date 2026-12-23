@@ -19,6 +19,7 @@ export function editDraftBrand(draft: ImportDraft, text: string): ImportDraft {
 export function approveCardPatch(draft: ImportDraft): ProductPatch {
   const patch = { ...draft.patch, code: normalizeCode(draft.patch.code) };
   patch.brand = patch.brand?.trim() || undefined;
+  if (!patch.brand) throw new Error("Indica la marca para confirmar la ficha.");
   delete patch.priceCents;
   const price = draftPriceText(draft).trim();
   if (price) patch.priceCents = parsePrice(price);

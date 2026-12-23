@@ -37,6 +37,7 @@ export default function ImportsScreen() {
   const [busy, setBusy] = useState(false),
     [progress, setProgress] = useState(""),
     [crop, setCrop] = useState(false);
+  const [knownBrands, setKnownBrands] = useState<string[]>([]);
   const [batchBrand, setBatchBrand] = useState("");
   const active = drafts.find((d) => d.id === activeId);
   function update(draft: ImportDraft) {
@@ -55,7 +56,7 @@ export default function ImportsScreen() {
           listCatalog: () => repo.list(),
           photoSignature: (uri) => nativeApi().photoSignature(uri),
           referenceUri: (product) => photoUri(product.thumbnailPath ?? product.photoPath),
-          applyVerifiedStock: (code, price, sizes) => repo.applyVerifiedCardStock(code, price, sizes),
+          applyVerifiedStock: (code, price, sizes, brand) => repo.applyVerifiedCardStock(code, price, sizes, brand),
           discardImage: removeFile,
           makeId: () => uuid.v4(),
           saveDraft: (draft) => repo.saveDraft(draft),
@@ -90,9 +91,10 @@ export default function ImportsScreen() {
     useCallback(() => {
       let canceled = false;
       (async () => {
-        const stored = await repo.listDrafts();
+        const [stored, products] = await Promise.all([repo.listDrafts(), repo.list()]);
         if (canceled) return;
         setDrafts(stored);
+        setKnownBrands([...new Set(products.flatMap((p) => p.brand ? [p.brand] : []))].sort());
       })().catch(reportError);
       return () => {
         canceled = true;
@@ -162,35 +164,17 @@ export default function ImportsScreen() {
       const ready = drafts.filter((d) => d.reviewed);
       if (!ready.length)
         throw new Error("Confirma primero la revisión de al menos una imagen.");
-      const current = await repo.list();
       const patches: ProductPatch[] = ready
         .filter((d) => d.kind === "card")
         .map((d) => ({ ...d.patch, code: normalizeCode(d.patch.code), verified: true }));
+      if (patches.some((p) => !p.brand?.trim())) throw new Error("Confirma la marca de cada ficha antes de aplicarla.");
       const cells = ready
         .filter((d) => d.kind === "table")
         .flatMap((d) => d.cells);
-      const codes = new Set([
-        ...patches.map((p) => p.code),
-        ...cells.map((c) => c.code),
-      ]);
-      const added = [...codes].filter(
-        (code) => !current.some((p) => p.code === code),
-      ).length;
-      const removing = cells
-        .filter((c) => {
-          const p = current.find((p) => p.code === c.code);
-          return (
-            p &&
-            ((p.availableSizes.includes(c.baseSize) && c.mark !== "whole") ||
-              (p.availableSizes.includes(c.baseSize + 0.5) &&
-                c.mark !== "half"))
-          );
-        })
-        .map((c) => `${c.code} / fila ${c.baseSize}`);
       if (
         !(await confirm(
           "Aplicar importación revisada",
-          `${ready.length} imágenes revisadas.\n${added} modelos nuevos y ${codes.size - added} existentes.\n${cells.filter((c) => c.mark === "empty").length} celdas confirmadas vacías.\n${removing.length} filas quitarán tallas anteriores.${removing.length ? "\n" + [...new Set(removing)].slice(0, 20).join(", ") : ""}\n\nLos modelos y filas no incluidos se conservan. Las imágenes sin revisar quedarán pendientes.`,
+          `${ready.length} imágenes revisadas. ${cells.filter((c) => c.mark === "empty").length} celdas confirmadas vacías quitarán esas tallas. Los demás productos y filas se conservan.`,
         ))
       )
         return;
@@ -331,7 +315,7 @@ export default function ImportsScreen() {
                 onChange={update}
               />
             ) : (
-              <CardEditor draft={active} onChange={update} />
+              <CardEditor draft={active} brands={knownBrands} onChange={update} />
             ))}
         </View>
       )}
@@ -350,9 +334,11 @@ export default function ImportsScreen() {
 
 function CardEditor({
   draft,
+  brands,
   onChange,
 }: {
   draft: ImportDraft;
+  brands: string[];
   onChange: (draft: ImportDraft) => void;
 }) {
   const { styles } = useUi();
@@ -386,11 +372,19 @@ function CardEditor({
         editable={!busy}
       />
       <Field
-        label="Marca (revisa la sugerencia)"
+        label="Marca (obligatoria)"
         value={draft.patch.brand ?? ""}
         onChangeText={(brand) => onChange(editDraftBrand(draft, brand))}
         editable={!busy}
       />
+      {!draft.patch.brand?.trim() && brands.length > 0 && (
+        <View style={styles.row}>
+          {brands.map((brand) => (
+            <Button key={brand} title={brand} secondary disabled={busy}
+              onPress={() => onChange(editDraftBrand(draft, brand))} />
+          ))}
+        </View>
+      )}
       <Field
         label="Precio USD (vacío conserva el existente)"
         value={draftPriceText(draft)}

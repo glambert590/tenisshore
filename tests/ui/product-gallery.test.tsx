@@ -10,6 +10,7 @@ import ImportsScreen from "../../app/imports";
 import type { ImportDraft } from "../../src/domain/types";
 
 const mockRepo = {
+  list: async () => [],
   listDrafts: jest.fn<() => Promise<ImportDraft[]>>(),
   saveDraft: jest.fn<(value: ImportDraft) => Promise<void>>(),
 };

@@ -75,7 +75,7 @@ export interface ImageImportPorts {
   listCatalog?(): Promise<Product[]>;
   photoSignature?(uri: string): Promise<PhotoSignature>;
   referenceUri?(product: Product): string | null;
-  applyVerifiedStock?(code: string, priceCents?: number, sizes?: number[]): Promise<boolean>;
+  applyVerifiedStock?(code: string, priceCents?: number, sizes?: number[], brand?: string): Promise<boolean>;
   discardImage?(uri: string): Promise<void>;
   makeId(): string;
   saveDraft(draft: ImportDraft): Promise<void>;
@@ -137,10 +137,13 @@ export async function pickAndImportImages(
       const prices = [...normalized.matchAll(/(?:\$\s*(\d+(?:[.,]\d{1,2})?)(?![\d.,])|(?<![\w.,-])(\d+(?:[.,]\d{1,2})?)\s*USD\b)/gi)]
         .map((match) => parsePrice(match[1] ?? match[2]));
       const price = prices.length && prices.every((n) => n === prices[0]) ? prices[0] : undefined;
+      const brand = kind === "card"
+        ? batchBrand.trim() || suggestBrand(text, catalog, await matchingPhotoBrands(imageUri))
+        : undefined;
       if (
-        kind === "card" && fields.code && explicitCode &&
+        kind === "card" && brand && fields.code && explicitCode &&
         (normalized.match(/\bCODIGO\b/gi) ?? []).length === 1 &&
-        await ports.applyVerifiedStock?.(fields.code, price, availableSizes)
+        await ports.applyVerifiedStock?.(fields.code, price, availableSizes, brand)
       ) {
         if (price !== undefined || availableSizes !== undefined) updated++;
         if (price === undefined || availableSizes === undefined) {
@@ -150,9 +153,6 @@ export async function pickAndImportImages(
         await ports.discardImage?.(imageUri).catch(() => undefined);
         continue;
       }
-      const brand = kind === "card"
-        ? batchBrand.trim() || suggestBrand(text, catalog, await matchingPhotoBrands(imageUri))
-        : undefined;
       const draft: ImportDraft = {
         id: ports.makeId(),
         kind,

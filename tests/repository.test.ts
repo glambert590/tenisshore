@@ -124,7 +124,7 @@ test("500 products persist and exact-size filtering stays correct", async () => 
   assert.equal(all.length, 500);
   assert.equal(all.filter((p) => p.availableSizes.includes(36)).length, 250);
 });
-test("card and table brand conflict rejects atomically, preserving products and drafts", async () => {
+test("an unbranded table for a shared code rejects atomically", async () => {
   const repo = setup();
   await repo.init();
   await repo.save({ ...blankProduct("1"), brand: "Original" });
@@ -146,7 +146,7 @@ test("card and table brand conflict rejects atomically, preserving products and 
       [
         {
           code: "1",
-          brand: "Adidas",
+          brand: null,
           baseSize: 37,
           mark: "whole",
           reviewed: true,
@@ -194,8 +194,8 @@ test("automatic card refresh replaces only recognized stock and price for a veri
   const other = { ...blankProduct("71.1"), priceCents: 1500 };
   await repo.save(other);
   assert.equal(await repo.applyVerifiedCardStock("71.1", 3500, [40]), false);
-  assert.equal(await repo.applyVerifiedCardStock("71.10", undefined, [38, 39]), true);
-  assert.equal(await repo.applyVerifiedCardStock("71.10", 3500), true);
+  assert.equal(await repo.applyVerifiedCardStock("71.10", undefined, [38, 39], "Nike"), true);
+  assert.equal(await repo.applyVerifiedCardStock("71.10", 3500, undefined, "nike"), true);
   const rows = await repo.list();
   assert.deepEqual(rows.find((p) => p.code === "71.1"), other);
   const updated = rows.find((p) => p.code === "71.10")!;
@@ -210,4 +210,21 @@ test("deleting a product uses the exact code and keeps neighboring products", as
   await repo.save(blankProduct("71.10"));
   await repo.deleteProduct("71.10");
   assert.deepEqual((await repo.list()).map((product) => product.code), ["71.1"]);
+});
+
+test("a shared code keeps separate brands through stock updates, backup restore and deletion", async () => {
+  const repo = setup();
+  await repo.init();
+  await repo.restore({ version: 2, products: [
+    { ...blankProduct("22"), brand: "Adidas", verified: true, priceCents: 3000 },
+    { ...blankProduct("22"), brand: "Nike", verified: true, priceCents: 4000 },
+  ] });
+  assert.equal(await repo.applyVerifiedCardStock("22", 4500, [37.5], " nike "), true);
+  await repo.applyImport([], [{ code: "22", brand: "Adidas", baseSize: 36, mark: "whole", reviewed: true }], []);
+  const products = await repo.list();
+  assert.deepEqual(products.find((p) => p.brand === "Adidas")?.availableSizes, [36]);
+  assert.equal(products.find((p) => p.brand === "Adidas")?.priceCents, 3000);
+  assert.deepEqual(products.find((p) => p.brand === "Nike")?.availableSizes, [37.5]);
+  await repo.deleteProduct("22", "NIKE");
+  assert.deepEqual((await repo.list()).map((p) => p.brand), ["Adidas"]);
 });

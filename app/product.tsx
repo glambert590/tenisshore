@@ -3,7 +3,7 @@ import { Alert, Switch, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import * as Sharing from "expo-sharing";
 import { useCatalog } from "../src/data/context";
-import { blankProduct, normalizeCode, parsePrice } from "../src/domain/catalog";
+import { blankProduct, normalizeCode, parsePrice, productKey } from "../src/domain/catalog";
 import type { Product } from "../src/domain/types";
 import { ProductGallery } from "../src/components/ProductGallery";
 import { chooseGalleryPhotos, withGalleryPhotos } from "../src/services/gallery";
@@ -19,7 +19,7 @@ import {
 
 export default function ProductScreen() {
   const { styles } = useUi();
-  const { code: existingCode } = useLocalSearchParams<{ code?: string }>();
+  const { code: existingCode, identity } = useLocalSearchParams<{ code?: string; identity?: string }>();
   const repo = useCatalog();
   const [original, setOriginal] = useState<Product | null>(null);
   const [code, setCode] = useState(""),
@@ -36,7 +36,7 @@ export default function ProductScreen() {
       repo
         .list()
         .then((products) => {
-          const p = products.find((p) => p.code === existingCode);
+          const p = products.find((p) => identity ? productKey(p.code, p.brand) === identity : p.code === existingCode && products.filter((item) => item.code === existingCode).length === 1);
           if (!p) throw new Error("No se encontró el modelo.");
           setOriginal(p);
           setCode(p.code);
@@ -49,13 +49,13 @@ export default function ProductScreen() {
           setLoaded(true);
         })
         .catch(reportError);
-  }, [existingCode, repo]);
+  }, [existingCode, identity, repo]);
   async function deleteProduct() {
     if (!original || busy) return;
     setBusy(true);
     try {
       if (await confirm("Eliminar producto", `¿Eliminar el modelo ${original.code} del catálogo?`)) {
-        await repo.deleteProduct(original.code);
+        await repo.deleteProduct(original.code, original.brand);
         router.back();
       }
     } catch (error) {
@@ -102,8 +102,9 @@ export default function ProductScreen() {
     setBusy(true);
     try {
       const key = normalizeCode(code);
-      if (!existingCode && (await repo.list()).some((p) => p.code === key))
-        throw new Error("Ese código ya existe. Abre su ficha para editarlo.");
+      if (!brand.trim()) throw new Error("Indica la marca del producto.");
+      if (!existingCode && (await repo.list()).some((p) => productKey(p.code, p.brand) === productKey(key, brand)))
+        throw new Error("Ese código ya existe para esta marca. Abre su ficha para editarlo.");
       const parsedSizes = [
         ...new Set(
           sizes.trim()
@@ -155,7 +156,7 @@ export default function ProductScreen() {
             changed && known
               ? new Date().toISOString()
               : (original?.updatedAt ?? null),
-        });
+        }, original ? productKey(original.code, original.brand) : undefined);
       });
       router.back();
     } catch (error) {
@@ -180,7 +181,7 @@ export default function ProductScreen() {
           disabled={busy || !loaded} />
       </View>
       <Field
-        label="Código único"
+        label="Código"
         value={code}
         editable={!existingCode && !busy}
         onChangeText={setCode}
