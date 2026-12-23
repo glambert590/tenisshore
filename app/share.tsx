@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { Image, Text, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCatalog } from "../src/data/context";
-import { shareBatches } from "../src/domain/catalog";
+import { shareBatches, productKey } from "../src/domain/catalog";
 import type { Product } from "../src/domain/types";
 import { openWhatsApp, prepareShare } from "../src/services/share";
 import { Button, Screen, reportError, useUi } from "../src/components/ui";
@@ -22,7 +22,7 @@ export default function ShareScreen() {
         .list()
         .then((products) => {
           const keys = new Set<string>(JSON.parse(codes ?? "[]"));
-          const result = shareBatches(products.filter((p) => keys.has(p.code)));
+          const result = shareBatches(products.filter((p) => keys.has(productKey(p.code, p.brand))));
           setBatches(result.batches);
           setExcluded(result.excluded);
         })

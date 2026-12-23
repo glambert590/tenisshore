@@ -16,7 +16,7 @@ import type { PaletteColors } from "../src/components/Theme";
 import { router, useFocusEffect } from "expo-router";
 import { useCatalog } from "../src/data/context";
 import type { Product } from "../src/domain/types";
-import { filterProducts } from "../src/domain/catalog";
+import { filterProducts, productKey } from "../src/domain/catalog";
 import { CatalogCard } from "../src/components/CatalogCard";
 import { Button, Screen, useUi, reportError } from "../src/components/ui";
 
@@ -71,8 +71,8 @@ export default function CatalogScreen() {
     ...new Set(products.map((p) => p.brand).filter((b): b is string => !!b)),
   ].sort();
   const selectedCodes = visible
-    .filter((p) => selected.has(p.code))
-    .map((p) => p.code);
+    .filter((p) => selected.has(productKey(p.code, p.brand)))
+    .map((p) => productKey(p.code, p.brand));
   const allSelected =
     visible.length > 0 && selectedCodes.length === visible.length;
   const hasFilters = !!(code || brand || size);
@@ -135,7 +135,7 @@ export default function CatalogScreen() {
         key={columns}
         numColumns={columns}
         data={visible}
-        keyExtractor={(p) => p.code}
+        keyExtractor={(p) => productKey(p.code, p.brand)}
         style={{ flex: 1 }}
         contentContainerStyle={home.list}
         columnWrapperStyle={columns > 1 ? { gap: 12 } : undefined}
@@ -224,7 +224,7 @@ export default function CatalogScreen() {
                     setSelected(
                       allSelected
                         ? new Set()
-                        : new Set(visible.map((p) => p.code)),
+                        : new Set(visible.map((p) => productKey(p.code, p.brand))),
                     )
                   }
                   style={home.textTarget}
@@ -254,13 +254,13 @@ export default function CatalogScreen() {
         renderItem={({ item }) => (
           <CatalogCard
             product={item}
-            selected={selected.has(item.code)}
+            selected={selected.has(productKey(item.code, item.brand))}
             width={cardWidth}
             onOpen={() =>
-              router.push({ pathname: "/product", params: { code: item.code } })
+              router.push({ pathname: "/product", params: { code: item.code, identity: productKey(item.code, item.brand) } })
             }
-            onSelect={() => toggle(item.code)}
-            onShare={() => share([item.code])}
+            onSelect={() => toggle(productKey(item.code, item.brand))}
+            onShare={() => share([productKey(item.code, item.brand)])}
           />
         )}
       />

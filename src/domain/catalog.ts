@@ -12,6 +12,10 @@ export function normalizeCode(raw: string): string {
   return code;
 }
 
+export function productKey(code: string, brand?: string | null): string {
+  return JSON.stringify([normalizeCode(code), brand?.trim().replace(/\s+/g, " ").normalize("NFC").toLowerCase() ?? ""]);
+}
+
 export function parsePrice(raw: string): number {
   const value = raw
     .trim()
@@ -52,7 +56,7 @@ export function reviewIssues(rows: AvailabilityRow[]): string[] {
       issues.push("Hay una fila de talla inválida.");
     if (!row.reviewed || row.mark === "pending")
       issues.push(`Revisa ${row.code}, talla ${row.baseSize}.`);
-    const key = `${row.code}\0${row.baseSize}`;
+    const key = `${productKey(row.code, row.brand)}\0${row.baseSize}`;
     const previous = seen.get(key);
     if (previous && previous !== row.mark)
       issues.push(`Conflicto en ${row.code}, talla ${row.baseSize}.`);
@@ -223,8 +227,9 @@ export function validateBackup(value: unknown): BackupManifest {
   const products = value.products.map((raw) => {
     if (!raw || typeof raw !== "object") throw new Error("Producto inválido.");
     const p = validateProduct(raw as Product);
-    if (seen.has(p.code)) throw new Error(`Código duplicado: ${p.code}.`);
-    seen.add(p.code);
+    const key = productKey(p.code, p.brand);
+    if (seen.has(key)) throw new Error(`Código y marca duplicados: ${p.code}.`);
+    seen.add(key);
     return p;
   });
   return { version: value.version, products };

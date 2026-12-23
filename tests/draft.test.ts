@@ -15,7 +15,7 @@ const draft: ImportDraft = {
   columns: [],
   rows: [],
   cells: [],
-  patch: { code: "71.10", priceCents: 3500 },
+  patch: { code: "71.10", brand: "Nike", priceCents: 3500 },
   reviewed: false,
 };
 test('multiword brands preserve the typed space until approval', () => {
@@ -38,4 +38,8 @@ test("incomplete price persists but cannot be approved; clearing it preserves ex
     approveCardPatch(editDraftPrice(draft, "")).priceCents,
     undefined,
   );
+});
+
+test("a photo without a detected brand must be assigned one before approval", () => {
+  assert.throws(() => approveCardPatch(editDraftBrand(draft, " ")), /marca/);
 });
