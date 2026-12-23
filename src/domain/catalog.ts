@@ -133,6 +133,26 @@ export function shareBatches(products: Product[]): {
   };
 }
 
+export interface CatalogSharePhoto {
+  product: Product;
+  path: string;
+}
+
+export function catalogPhotoBatches(products: Product[], includeAdditional: boolean): CatalogSharePhoto[][] {
+  const photos = products.flatMap((product) => {
+    if (!product.photoPath) return [];
+    const paths = new Set([
+      product.photoPath,
+      ...(includeAdditional ? product.extraPhotoPaths ?? [] : []),
+    ]);
+    return [...paths].map((path) => ({ product, path }));
+  });
+  const batches: CatalogSharePhoto[][] = [];
+  for (let start = 0; start < photos.length; start += 20)
+    batches.push(photos.slice(start, start + 20));
+  return batches;
+}
+
 export function parseCard(text: string): {
   code: string | null;
   priceCents: number | null;

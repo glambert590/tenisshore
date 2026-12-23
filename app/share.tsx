@@ -1,38 +1,46 @@
-import { useCallback, useState } from "react";
-import { Image, Text, View } from "react-native";
+import { useCallback, useMemo, useState } from "react";
+import { Image, Switch, Text, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCatalog } from "../src/data/context";
-import { shareBatches, productKey } from "../src/domain/catalog";
+import { catalogPhotoBatches, shareBatches, productKey } from "../src/domain/catalog";
 import type { Product } from "../src/domain/types";
 import { openWhatsApp, prepareShare } from "../src/services/share";
 import { Button, PageHeader, Panel, Screen, reportError, useUi } from "../src/components/ui";
 
 export default function ShareScreen() {
-  const { styles } = useUi();
+  const { colors, styles } = useUi();
   const { codes } = useLocalSearchParams<{ codes?: string }>();
   const repo = useCatalog();
-  const [batches, setBatches] = useState<Product[][]>([]),
+  const [products, setProducts] = useState<Product[]>([]),
     [excluded, setExcluded] = useState<Product[]>([]);
   const [index, setIndex] = useState(0),
     [busy, setBusy] = useState(false),
     [images, setImages] = useState<string[]>([]);
+  const [includeAdditional, setIncludeAdditional] = useState(false);
+  const batches = useMemo(() => catalogPhotoBatches(products, includeAdditional), [products, includeAdditional]);
+  const hasAdditional = products.some((product) => product.extraPhotoPaths?.length);
   useFocusEffect(
     useCallback(() => {
+      let active = true;
       repo
         .list()
         .then((products) => {
           const keys = new Set<string>(JSON.parse(codes ?? "[]"));
           const result = shareBatches(products.filter((p) => keys.has(productKey(p.code, p.brand))));
-          setBatches(result.batches);
+          if (!active) return;
+          setProducts(result.batches.flat());
           setExcluded(result.excluded);
         })
-        .catch(reportError);
+        .catch((error) => { if (active) reportError(error); });
+      return () => { active = false; };
     }, [repo, codes]),
   );
   async function prepare() {
+    const batch = batches[index];
+    if (!batch) return;
     setBusy(true);
     try {
-      setImages(await prepareShare(batches[index]));
+      setImages(await prepareShare(batch));
     } catch (error) {
       reportError(error);
     } finally {
@@ -51,7 +59,7 @@ export default function ShareScreen() {
   }
   return (
     <Screen>
-      <PageHeader title="Compartir catálogo" detail={batches.length ? `Lote ${index + 1} de ${batches.length} · ${batches[index]?.length ?? 0} productos` : undefined} />
+      <PageHeader title="Compartir catálogo" detail={batches.length ? `Lote ${index + 1} de ${batches.length} · ${batches[index]?.length ?? 0} fotos` : undefined} />
       {excluded.length > 0 && (
         <View style={styles.card}>
           <Text style={styles.label}>
@@ -62,6 +70,25 @@ export default function ShareScreen() {
             estos modelos.
           </Text>
         </View>
+      )}
+      {hasAdditional && (
+        <Panel title="Fotos del catálogo">
+          <View style={styles.row}>
+            <Text style={[styles.label, { flex: 1 }]}>Incluir fotos adicionales</Text>
+            <Switch
+              accessibilityLabel="Incluir fotos adicionales"
+              value={includeAdditional}
+              disabled={busy}
+              trackColor={{ true: colors.accent }}
+              onValueChange={(value) => {
+                setIncludeAdditional(value);
+                setIndex(0);
+                setImages([]);
+              }}
+            />
+          </View>
+          <Text style={styles.note}>Cada imagen incluye la marca, el código, el precio y las tallas.</Text>
+        </Panel>
       )}
       {!batches.length ? (
         <Text style={styles.subtitle}>

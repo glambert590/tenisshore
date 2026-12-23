@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Alert, Switch, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import * as Sharing from "expo-sharing";
+import { shareProductPhotos } from "../src/services/share";
 import { useCatalog } from "../src/data/context";
 import { blankProduct, normalizeCode, parsePrice, productKey } from "../src/domain/catalog";
 import type { Product } from "../src/domain/types";
@@ -69,7 +69,7 @@ export default function ProductScreen() {
   function photoOptions(uri: string) {
     const pending = pendingPhotos.includes(uri);
     Alert.alert("Foto del producto", undefined, [
-      ...(pending ? [] : [{ text: "Compartir", onPress: () => void shareExtraPhoto(uri) }]),
+      ...(pending ? [] : [{ text: "Compartir", onPress: () => void sharePhotos([uri]) }]),
       { text: "Quitar foto", style: "destructive", onPress: () => {
         if (pending) setPendingPhotos((photos) => photos.filter((photo) => photo !== uri));
         else setRemovedPhotos((photos) => [...photos, uri]);
@@ -77,12 +77,10 @@ export default function ProductScreen() {
       { text: "Cancelar", style: "cancel" },
     ]);
   }
-  async function shareExtraPhoto(uri: string) {
+  async function sharePhotos(uris: string[]) {
     setBusy(true);
     try {
-      if (!(await Sharing.isAvailableAsync()))
-        throw new Error("Este dispositivo no permite compartir fotos.");
-      await Sharing.shareAsync(uri, { dialogTitle: "Compartir foto del producto" });
+      await shareProductPhotos(uris);
     } catch (error) {
       reportError(error);
     } finally {
@@ -178,6 +176,13 @@ export default function ProductScreen() {
         <ProductGallery title="Fotos del producto"
           uris={[...savedPhotos, ...pendingPhotos]}
           onPhotoOptions={photoOptions} shareDisabled={busy} />
+        {savedPhotos.length > 1 && (
+          <Button title={`Compartir todas las fotos (${savedPhotos.length})`}
+            onPress={() => sharePhotos([...new Set(savedPhotos)])} disabled={busy || pendingPhotos.length > 0} />
+        )}
+        {pendingPhotos.length > 0 && savedPhotos.length + pendingPhotos.length > 1 && (
+          <Text style={styles.note}>Guarda el producto para compartir todas sus fotos.</Text>
+        )}
         <Button title="Añadir fotos" secondary onPress={addPhotos}
           disabled={busy || !loaded} />
       </Panel>

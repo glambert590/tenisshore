@@ -7,6 +7,7 @@ import {
   applyRows,
   reviewIssues,
   shareBatches,
+  catalogPhotoBatches,
   filterProducts,
   parseCard,
   validateBackup,
@@ -131,4 +132,19 @@ test("backup validation rejects duplicate codes, invalid prices and path travers
       products: [{ ...product(), priceCents: -1 }],
     }),
   );
+});
+
+test("catalog sharing includes each extra photo only when requested and splits by attachment count", () => {
+  const first = {
+    ...product(),
+    photoPath: "photos/front.jpg",
+    extraPhotoPaths: ["photos/front.jpg", ...Array.from({ length: 20 }, (_, index) => `photos/view-${index}.jpg`)],
+  };
+  const second = { ...product(), code: "22", photoPath: "photos/second.jpg" };
+  assert.deepEqual(catalogPhotoBatches([first, second], false).flat().map(({ path }) => path),
+    ["photos/front.jpg", "photos/second.jpg"]);
+  const groups = catalogPhotoBatches([first, second], true);
+  assert.deepEqual(groups.map((group) => group.length), [20, 2]);
+  assert.deepEqual(groups[1].map(({ product, path }) => [product.code, path]),
+    [[first.code, "photos/view-19.jpg"], ["22", "photos/second.jpg"]]);
 });
