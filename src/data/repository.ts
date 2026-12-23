@@ -2,6 +2,7 @@ import {
   applyRows,
   blankProduct,
   normalizeCode,
+  productKey,
   reviewIssues,
   validateBackup,
   validateProduct,
@@ -46,15 +47,21 @@ export class CatalogRepository {
       const versions = await this.db.all<{ user_version: number }>(
         "PRAGMA user_version",
       );
-      if (versions[0]?.user_version > 1)
+      if (versions[0]?.user_version > 2)
         throw new Error(
           "La base de datos necesita una versión más reciente de la app.",
         );
       await this.db.exec("PRAGMA journal_mode = WAL");
       await this.transaction(async () => {
         await this.db.exec(
-          "CREATE TABLE IF NOT EXISTS products (code TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS drafts (id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL); PRAGMA user_version = 1;",
+          "CREATE TABLE IF NOT EXISTS products (code TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS drafts (id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL);",
         );
+        if ((versions[0]?.user_version ?? 0) < 2) {
+          const products = await this.load();
+          await this.db.exec("DELETE FROM products;");
+          for (const product of products) await this.put(product);
+          await this.db.exec("PRAGMA user_version = 2;");
+        }
       });
     });
   }
@@ -72,15 +79,23 @@ export class CatalogRepository {
     validateProduct(product);
     await this.db.run(
       "INSERT INTO products(code, payload) VALUES (?, ?) ON CONFLICT(code) DO UPDATE SET payload = excluded.payload",
-      [product.code, JSON.stringify(product)],
+      [productKey(product.code, product.brand), JSON.stringify(product)],
     );
   }
-  save(product: Product): Promise<void> {
-    return this.exclusive(() => this.transaction(() => this.put(product)));
+  save(product: Product, previousKey?: string): Promise<void> {
+    return this.exclusive(() => this.transaction(async () => {
+      const key = productKey(product.code, product.brand);
+      if (previousKey !== undefined && previousKey !== key) {
+        const duplicate = await this.db.all("SELECT code FROM products WHERE code = ?", [key]);
+        if (duplicate.length) throw new Error("Ya existe un producto con ese código y marca.");
+        await this.db.run("DELETE FROM products WHERE code = ?", [previousKey]);
+      }
+      await this.put(product);
+    }));
   }
-  deleteProduct(code: string): Promise<void> {
+  deleteProduct(code: string, brand?: string | null): Promise<void> {
     return this.exclusive(() =>
-      this.db.run("DELETE FROM products WHERE code = ?", [normalizeCode(code)]),
+      this.db.run("DELETE FROM products WHERE code = ?", [productKey(code, brand)]),
     );
   }
   saveDraft(draft: ImportDraft): Promise<void> {
@@ -105,10 +120,11 @@ export class CatalogRepository {
       this.db.run("DELETE FROM drafts WHERE id = ?", [id]),
     );
   }
-  applyVerifiedCardStock(code: string, priceCents?: number, availableSizes?: number[]): Promise<boolean> {
+  applyVerifiedCardStock(code: string, priceCents?: number, availableSizes?: number[], brand?: string): Promise<boolean> {
     return this.exclusive(async () => {
+      if (!brand?.trim()) return false;
       const [row] = await this.db.all<{ payload: string }>(
-        "SELECT payload FROM products WHERE code = ?", [code],
+        "SELECT payload FROM products WHERE code = ?", [productKey(code, brand)],
       );
       const existing = row ? JSON.parse(row.payload) as Product : undefined;
       // Existing complete fichas predate the verification flag.
@@ -135,18 +151,28 @@ export class CatalogRepository {
     draftIds: string[],
   ): Promise<void> {
     return this.exclusive(async () => {
+      const existing = await this.load();
+      const resolveBrand = (code: string, brand?: string | null) => {
+        if (brand?.trim()) return brand.trim();
+        const matches = [...new Map([
+          ...existing.filter((p) => p.code === code && p.brand).map((p) => [productKey(code, p.brand), p.brand] as const),
+          ...patches.filter((p) => normalizeCode(p.code) === code && p.brand).map((p) => [productKey(code, p.brand), p.brand] as const),
+        ]).values()];
+        if (matches.length > 1) throw new Error(`Selecciona la marca para el código ${code} en la tabla.`);
+        return matches[0] ?? null;
+      };
       const normalizedRows = rows.map((r) => ({
         ...r,
         code: normalizeCode(r.code),
+        brand: resolveBrand(normalizeCode(r.code), r.brand),
       }));
       const issues = reviewIssues(normalizedRows);
       if (issues.length) throw new Error(issues.join("\n"));
       const changes = new Map<string, ProductPatch>();
       for (const patch of patches) {
         const code = normalizeCode(patch.code),
-          previous = changes.get(code);
+          identity = productKey(code, patch.brand), previous = changes.get(identity);
         for (const key of [
-          "brand",
           "priceCents",
           "photoPath",
           "thumbnailPath",
@@ -167,17 +193,28 @@ export class CatalogRepository {
         const extras = previous?.extraPhotoPaths || patch.extraPhotoPaths
           ? { extraPhotoPaths: [...new Set([...(previous?.extraPhotoPaths ?? []), ...(patch.extraPhotoPaths ?? [])])] }
           : {};
-        changes.set(code, { ...previous, ...patch, ...extras, code });
+        changes.set(identity, { ...previous, ...patch, ...extras, code });
       }
       await this.transaction(async () => {
-        const products = new Map((await this.load()).map((p) => [p.code, p]));
-        const codes = new Set([
-          ...changes.keys(),
-          ...normalizedRows.map((r) => r.code),
-        ]);
-        for (const code of codes) {
-          let p = products.get(code) ?? blankProduct(code);
-          const patch = changes.get(code);
+        const products = new Map(existing.map((p) => [productKey(p.code, p.brand), p]));
+        const rowGroups = new Map<string, AvailabilityRow[]>();
+        for (const row of normalizedRows) {
+          const key = productKey(row.code, row.brand);
+          rowGroups.set(key, [...(rowGroups.get(key) ?? []), row]);
+        }
+        const keys = new Set([...changes.keys(), ...rowGroups.keys()]);
+        for (const key of keys) {
+          const patch = changes.get(key);
+          const ownRows = rowGroups.get(key) ?? [];
+          const code = patch?.code ?? ownRows[0].code;
+          const brand = patch?.brand ?? ownRows[0]?.brand ?? null;
+          const legacyKey = productKey(code);
+          const legacy = key !== legacyKey && !keys.has(legacyKey) &&
+            [...keys].filter((candidate) => JSON.parse(candidate)[0] === code).length === 1 &&
+            !existing.some((product) => product.code === code && product.brand)
+            ? products.get(legacyKey) : undefined;
+          let p = { ...(products.get(key) ?? legacy ?? blankProduct(code)), brand };
+          if (legacy) await this.db.run("DELETE FROM products WHERE code = ?", [legacyKey]);
           if (patch)
             p = {
               ...p,
@@ -194,14 +231,6 @@ export class CatalogRepository {
                 extraPhotoPaths: [...new Set([...(p.extraPhotoPaths ?? []), ...patch.extraPhotoPaths])],
               }),
             };
-          const ownRows = normalizedRows.filter((r) => r.code === code);
-          const brands = new Set(
-            ownRows.map((r) => r.brand?.trim()).filter(Boolean),
-          );
-          if (patch?.brand) brands.add(patch.brand.trim());
-          if (brands.size > 1)
-            throw new Error(`Hay marcas contradictorias para ${code}.`);
-          if (brands.size) p = { ...p, brand: [...brands][0] ?? null };
           p = applyRows(p, ownRows, new Date().toISOString());
           await this.put(p);
         }

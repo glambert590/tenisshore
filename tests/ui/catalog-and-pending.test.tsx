@@ -125,7 +125,7 @@ test("catalog selection sends only the selected model to WhatsApp", async () => 
   );
   expect(router.push).toHaveBeenCalledWith({
     pathname: "/share",
-    params: { codes: '["71.10"]' },
+    params: { codes: JSON.stringify([JSON.stringify(["71.10", "nike"])]) },
   });
 });
 

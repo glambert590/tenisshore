@@ -157,11 +157,11 @@ test("a brand batch refreshes verified fichas directly and applies its brand onl
   const { repo, ports } = setup(2);
   await repo.init();
   await repo.save({
-    code: "71.0", verified: true, brand: "Marca original",
+    code: "71.0", verified: true, brand: "New Balance",
     photoPath: "photos/original.jpg", thumbnailPath: null, availableSizes: [36],
     availabilityKnown: true, updatedAt: null, priceCents: 3000,
   });
-  ports.applyVerifiedStock = (code, price, sizes) => repo.applyVerifiedCardStock(code, price, sizes);
+  ports.applyVerifiedStock = (code, price, sizes, brand) => repo.applyVerifiedCardStock(code, price, sizes, brand);
   ports.recognize = async (uri) => {
     const code = uri.endsWith("-0") ? "71.0" : "71.1";
     return {
@@ -177,7 +177,7 @@ test("a brand batch refreshes verified fichas directly and applies its brand onl
   assert.equal(result.updated, 1);
   assert.equal(result.imported, 1);
   const [product] = await repo.list();
-  assert.equal(product.brand, "Marca original");
+  assert.equal(product.brand, "New Balance");
   assert.equal(product.photoPath, "photos/original.jpg");
   assert.equal(product.priceCents, 3500);
   assert.deepEqual(product.availableSizes, [37, 38, 39.5]);

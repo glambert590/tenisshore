@@ -7,7 +7,7 @@ import type {
   TableRow,
 } from "../domain/types";
 import { buildCells } from "../domain/table";
-import { normalizeCode } from "../domain/catalog";
+import { normalizeCode, productKey } from "../domain/catalog";
 import { Button, Field, confirm, reportError, useUi } from "./ui";
 
 const labels: Record<CellMark, string> = {
@@ -87,7 +87,7 @@ export function TableEditor({
           "Revisa códigos, tallas y posiciones (entre 0 y 100%).",
         );
       if (
-        new Set(columns.map((c) => c.code)).size !== columns.length ||
+        new Set(columns.map((c) => productKey(c.code, c.brand))).size !== columns.length ||
         new Set(rows.map((r) => r.size)).size !== rows.length ||
         new Set(columns.map((c) => c.x)).size !== columns.length ||
         new Set(rows.map((r) => r.y)).size !== rows.length
@@ -229,7 +229,7 @@ export function TableEditor({
                 <Text style={{ width: 60, padding: 15 }}>{r.size}</Text>
                 {draft.columns.map((col, ci) => {
                   const index = draft.cells.findIndex(
-                    (c) => c.code === col.code && c.baseSize === r.size,
+                    (c) => productKey(c.code, c.brand) === productKey(col.code, col.brand) && c.baseSize === r.size,
                   );
                   const cell = draft.cells[index];
                   return (
