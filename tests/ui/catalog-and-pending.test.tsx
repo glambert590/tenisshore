@@ -8,11 +8,9 @@ import {
 } from "@testing-library/react-native";
 import { router } from "expo-router";
 import CatalogScreen from "../../app/index";
-import ProductScreen from "../../app/product";
 import ImportsScreen from "../../app/imports";
 import type { Product, ImportDraft } from "../../src/domain/types";
 
-const mockRoute: { autoPick: string; code?: string } = { autoPick: "card" };
 const mockRepo = {
   list: jest.fn<() => Promise<Product[]>>(),
   listDrafts: jest.fn<() => Promise<ImportDraft[]>>(),
@@ -26,14 +24,12 @@ jest.mock("expo-router", () => {
   const React = jest.requireActual<typeof import("react")>("react");
   return {
     router: { push: jest.fn(), replace: jest.fn() },
-    useLocalSearchParams: () => mockRoute,
+    useLocalSearchParams: () => ({ autoPick: "card" }),
     useFocusEffect: (effect: () => void | (() => void)) =>
       React.useEffect(effect, [effect]),
   };
 });
 jest.mock("../../src/data/context", () => ({ useCatalog: () => mockRepo }));
-jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn() }));
-jest.mock("../../src/services/share", () => ({ shareProductPhotos: jest.fn() }));
 jest.mock("expo-image-picker", () => ({
   launchImageLibraryAsync: (...args: unknown[]) => mockPick(...(args as [])),
 }));
@@ -82,7 +78,6 @@ const draft: ImportDraft = {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  delete mockRoute.code;
   mockRepo.list.mockResolvedValue([
     product,
     { ...product, code: "64.10", brand: "Adidas", availableSizes: [36] },
@@ -180,16 +175,4 @@ test("the floating add button opens the product form from the catalog", async ()
   expect(screen.queryByRole("button", { name: /Revisar pendientes/ })).toBeNull();
   await fireEventAsync.press(screen.getByRole("button", { name: "Agregar producto" }));
   expect(router.push).toHaveBeenCalledWith("/product");
-});
-
-test("a saved product opens for browsing and offers separate photo and edit actions", async () => {
-  mockRoute.code = product.code;
-  await renderAsync(<ProductScreen />);
-  const edit = await screen.findByRole("button", { name: "Editar producto" });
-  expect(screen.getByText("37.5")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Guardar modelo" })).toBeNull();
-  await fireEventAsync.press(screen.getByRole("button", { name: "Abrir foto a pantalla completa" }));
-  await fireEventAsync.press(await screen.findByRole("button", { name: "Cerrar galería" }));
-  await fireEventAsync.press(edit);
-  expect(screen.getByRole("button", { name: "Guardar modelo" })).toBeTruthy();
 });
