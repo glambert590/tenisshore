@@ -84,7 +84,7 @@ export function CatalogCard({
               <Text style={{ color: statusColor }}>{status}</Text>
             </Text>
           </View>
-          <Text style={card.sizes} numberOfLines={1}>
+          <Text style={card.sizes} numberOfLines={2}>
             {!product.availabilityKnown
               ? "Tallas por confirmar"
               : product.availableSizes.length
@@ -123,8 +123,8 @@ export function CatalogCard({
           accessibilityRole="button"
           accessibilityLabel={`Compartir modelo ${product.code}`}
           onPress={onShare}
-          className="min-h-11 justify-center"
-          style={({ pressed }) => pressed ? { opacity: 0.6 } : undefined}
+          className="min-h-11 justify-center rounded-full"
+          android_ripple={{ color: colors.tint }}
         >
           <Text className="rounded-full px-2 py-1.5 text-[10px] font-bold" style={{ backgroundColor: colors.tint, color: colors.accent }}>Compartir</Text>
         </Pressable>

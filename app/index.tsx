@@ -176,7 +176,7 @@ export default function CatalogScreen() {
               <TextInput
                 accessibilityLabel="Buscar por código"
                 placeholder="Buscar por código"
-                placeholderTextColor="#71867B"
+                placeholderTextColor={colors.muted}
                 style={[home.input, { flex: 1 }]}
                 value={code}
                 autoCorrect={false}
@@ -191,7 +191,7 @@ export default function CatalogScreen() {
               <TextInput
                 accessibilityLabel="Talla exacta"
                 placeholder="Talla"
-                placeholderTextColor="#71867B"
+                placeholderTextColor={colors.muted}
                 style={[home.input, { width: 90 }]}
                 value={size}
                 keyboardType="decimal-pad"
