@@ -15,6 +15,7 @@ function Navigation() {
       <StatusBar style="dark" />
       <Stack
         screenOptions={{
+          animation: "slide_from_right",
           headerTintColor: colors.ink,
           headerStyle: { backgroundColor: colors.bg },
           contentStyle: { backgroundColor: colors.bg },

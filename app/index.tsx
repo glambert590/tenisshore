@@ -1,5 +1,8 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
   FlatList,
   Keyboard,
   Modal,
@@ -30,6 +33,31 @@ export default function CatalogScreen() {
   }
   const repo = useCatalog();
   const { width, fontScale } = useWindowDimensions();
+  const [drawerProgress] = useState(() => new Animated.Value(0));
+  const [reduceMotion, setReduceMotion] = useState(true);
+  useEffect(() => {
+    let active = true;
+    AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
+      if (active) setReduceMotion(enabled);
+    }).catch(() => undefined);
+    const subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduceMotion);
+    return () => { active = false; subscription.remove(); };
+  }, []);
+  useEffect(() => {
+    if (!menu || reduceMotion) {
+      drawerProgress.setValue(menu ? 1 : 0);
+      return;
+    }
+    const slide = Animated.timing(drawerProgress, {
+      toValue: 1,
+      duration: 230,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    slide.start();
+    return () => slide.stop();
+  }, [drawerProgress, menu, reduceMotion]);
+  const drawerWidth = Math.min(width * 0.82, 360);
   const columns = width < 350 || fontScale >= 1.4 ? 1 : 2;
   const cardWidth = (width - 36 - (columns - 1) * 12) / columns;
   const [products, setProducts] = useState<Product[]>([]);
@@ -105,55 +133,59 @@ export default function CatalogScreen() {
         </Pressable>
         <Text accessibilityRole="header" style={home.wordmark}>Tenisshore</Text>
       </SafeAreaView>
-      <Modal visible={menu} transparent animationType="fade"
+      <Modal visible={menu} transparent animationType="none"
         onRequestClose={() => setMenu(false)}>
         <View style={home.overlay}>
           <Pressable style={StyleSheet.absoluteFill} onPress={() => setMenu(false)}
             accessibilityRole="button" accessibilityLabel="Cerrar menú" />
-          <SafeAreaView style={home.drawer} accessibilityViewIsModal>
-            <View style={home.drawerHeader}>
-              <Text style={home.title}>Tenisshore</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="Cerrar menú lateral"
-                onPress={() => setMenu(false)} style={home.menuButton}>
-                <Text style={home.menuIcon}>×</Text>
-              </Pressable>
-            </View>
-            <ScrollView contentContainerStyle={home.menuItems}>
-              <Pressable accessibilityRole="button" onPress={() => open("/product")}
-                accessibilityLabel="Agregar producto"
-                android_ripple={{ color: "#FFFFFF30" }}
-                className="flex-row items-center gap-3 overflow-hidden rounded-2xl px-4 py-3"
-                style={{ backgroundColor: colors.accent }}>
-                <Text className="text-2xl font-bold text-white">+</Text>
-                <Text className="flex-shrink text-base font-bold text-white">Agregar producto</Text>
-              </Pressable>
-              <View className="gap-1 rounded-2xl border bg-white p-2" style={{ borderColor: colors.border }}>
-                {([
-                  { label: "Importar fichas y tablas", icon: "↓", route: "/imports" },
-                  { label: "Por revisar", icon: "◷", route: "/imports", count: pendingCount },
-                  { label: "Ajustes", icon: "⚙", route: "/settings" },
-                ] as const).map((item) => (
-                  <Pressable key={item.label} accessibilityRole="button"
-                    accessibilityLabel={"count" in item ? `Revisar pendientes (${item.count})` : item.label}
-                    className="min-h-14 flex-row items-center gap-3 overflow-hidden rounded-xl px-2 py-2"
-                    android_ripple={{ color: colors.tint }}
-                    onPress={() => open(item.route)}>
-                    <View className="h-9 w-9 items-center justify-center rounded-xl"
-                      style={{ backgroundColor: colors.tint }}>
-                      <Text className="text-lg font-bold" style={{ color: colors.accent }}>{item.icon}</Text>
-                    </View>
-                    <Text className="flex-1 text-sm font-bold" style={{ color: colors.ink }}>{item.label}</Text>
-                    {"count" in item ? (
-                      <Text className="rounded-full px-2.5 py-1 text-sm font-bold"
-                        style={{ backgroundColor: colors.tint, color: colors.accent }}>{item.count}</Text>
-                    ) : (
-                      <Text className="text-lg" style={{ color: colors.muted }}>›</Text>
-                    )}
-                  </Pressable>
-                ))}
+          <Animated.View style={[home.drawer, { width: drawerWidth, transform: [{
+            translateX: drawerProgress.interpolate({ inputRange: [0, 1], outputRange: [-drawerWidth, 0] }),
+          }] }]}>
+            <SafeAreaView style={home.drawerContents} accessibilityViewIsModal>
+              <View style={home.drawerHeader}>
+                <Text style={home.title}>Tenisshore</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel="Cerrar menú lateral"
+                  onPress={() => setMenu(false)} style={home.menuButton}>
+                  <Text style={home.menuIcon}>×</Text>
+                </Pressable>
               </View>
-            </ScrollView>
-          </SafeAreaView>
+              <ScrollView contentContainerStyle={home.menuItems}>
+                <Pressable accessibilityRole="button" onPress={() => open("/product")}
+                  accessibilityLabel="Agregar producto"
+                  android_ripple={{ color: "#FFFFFF30" }}
+                  className="flex-row items-center gap-3 overflow-hidden rounded-2xl px-4 py-3"
+                  style={{ backgroundColor: colors.accent }}>
+                  <Text className="text-2xl font-bold text-white">+</Text>
+                  <Text className="flex-shrink text-base font-bold text-white">Agregar producto</Text>
+                </Pressable>
+                <View className="gap-1 rounded-2xl border bg-white p-2" style={{ borderColor: colors.border }}>
+                  {([
+                    { label: "Importar fichas y tablas", icon: "↓", route: "/imports" },
+                    { label: "Por revisar", icon: "◷", route: "/imports", count: pendingCount },
+                    { label: "Ajustes", icon: "⚙", route: "/settings" },
+                  ] as const).map((item) => (
+                    <Pressable key={item.label} accessibilityRole="button"
+                      accessibilityLabel={"count" in item ? `Revisar pendientes (${item.count})` : item.label}
+                      className="min-h-14 flex-row items-center gap-3 overflow-hidden rounded-xl px-2 py-2"
+                      android_ripple={{ color: colors.tint }}
+                      onPress={() => open(item.route)}>
+                      <View className="h-9 w-9 items-center justify-center rounded-xl"
+                        style={{ backgroundColor: colors.tint }}>
+                        <Text className="text-lg font-bold" style={{ color: colors.accent }}>{item.icon}</Text>
+                      </View>
+                      <Text className="flex-1 text-sm font-bold" style={{ color: colors.ink }}>{item.label}</Text>
+                      {"count" in item ? (
+                        <Text className="rounded-full px-2.5 py-1 text-sm font-bold"
+                          style={{ backgroundColor: colors.tint, color: colors.accent }}>{item.count}</Text>
+                      ) : (
+                        <Text className="text-lg" style={{ color: colors.muted }}>›</Text>
+                      )}
+                    </Pressable>
+                  ))}
+                </View>
+              </ScrollView>
+            </SafeAreaView>
+          </Animated.View>
         </View>
       </Modal>
       <FlatList
@@ -171,7 +203,7 @@ export default function CatalogScreen() {
         keyboardDismissMode="on-drag"
         ListHeaderComponent={
           <View style={home.header}>
-            <PageHeader title="Catálogo" detail={`${products.length} productos`} />
+            <PageHeader title="Catálogo" />
             <View style={home.searchRow}>
               <TextInput
                 accessibilityLabel="Buscar por código"
@@ -326,10 +358,16 @@ const makeHome = (colors: PaletteColors) => StyleSheet.create({
   menuButton: { width: 48, height: 48, backgroundColor: colors.tint, borderRadius: 15, alignItems: "center", justifyContent: "center" },
   menuIcon: { fontSize: 25, color: colors.ink },
   overlay: { flex: 1, backgroundColor: "#14203177" },
-  drawer: { flex: 1, width: "82%", maxWidth: 360, backgroundColor: colors.bg },
+  drawer: {
+    flex: 1, backgroundColor: colors.bg, elevation: 14,
+    borderTopRightRadius: 26, borderBottomRightRadius: 26,
+    shadowColor: colors.ink, shadowOpacity: 0.24, shadowRadius: 14,
+    shadowOffset: { width: 6, height: 0 },
+  },
+  drawerContents: { flex: 1, overflow: "hidden", borderTopRightRadius: 26, borderBottomRightRadius: 26 },
   drawerHeader: { paddingHorizontal: 18, paddingVertical: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   menuItems: { padding: 18, gap: 12 },
-  fab: { position: "absolute", right: 20, bottom: 20, width: 60, height: 60, borderRadius: 30, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center", elevation: 5, zIndex: 1 },
+  fab: { position: "absolute", right: 20, bottom: 20, width: 60, height: 60, borderRadius: 30, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center", elevation: 9, shadowColor: colors.ink, shadowOpacity: 0.26, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, zIndex: 1 },
   searchRow: { flexDirection: "row", gap: 10 },
   input: {
     height: 48,
