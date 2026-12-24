@@ -136,12 +136,19 @@ export function Button({
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
       onPress={onPress}
-      className="min-h-12 justify-center rounded-2xl border px-4 py-3"
-      style={({ pressed }) => ({
+      android_ripple={{ color: secondary || destructive ? "#00000016" : "#FFFFFF35" }}
+      style={{
+        minHeight: 48,
+        justifyContent: "center",
+        borderRadius: 16,
+        borderWidth: 1,
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+        overflow: "hidden",
         backgroundColor: destructive ? "#FFF0F2" : secondary ? colors.tint : accent,
         borderColor: destructive ? "#F0C9D0" : secondary ? colors.border : accent,
-        opacity: disabled ? 0.45 : pressed ? 0.7 : 1,
-      })}
+        opacity: disabled ? 0.55 : 1,
+      }}
     >
       <Text className="text-center text-[15px] font-bold"
         style={{ color: secondary || destructive ? accent : "white" }}>

@@ -119,14 +119,39 @@ export default function CatalogScreen() {
               </Pressable>
             </View>
             <ScrollView contentContainerStyle={home.menuItems}>
-              <Button title="Agregar producto" onPress={() => open("/product")} />
-              <Button title="Importar fichas y tablas" secondary onPress={() => open("/imports")} />
-              <Pressable accessibilityRole="button" accessibilityLabel={`Revisar pendientes (${pendingCount})`}
-                style={home.pendingLink} onPress={() => open("/imports")}>
-                <Text style={home.textAction}>Por revisar</Text>
-                <Text style={home.pendingCount}>{pendingCount}</Text>
+              <Pressable accessibilityRole="button" onPress={() => open("/product")}
+                accessibilityLabel="Agregar producto"
+                android_ripple={{ color: "#FFFFFF30" }}
+                className="flex-row items-center gap-3 overflow-hidden rounded-2xl px-4 py-3"
+                style={{ backgroundColor: colors.accent }}>
+                <Text className="text-2xl font-bold text-white">+</Text>
+                <Text className="flex-shrink text-base font-bold text-white">Agregar producto</Text>
               </Pressable>
-              <Button title="Ajustes" secondary onPress={() => open("/settings")} />
+              <View className="gap-1 rounded-2xl border bg-white p-2" style={{ borderColor: colors.border }}>
+                {([
+                  { label: "Importar fichas y tablas", icon: "↓", route: "/imports" },
+                  { label: "Por revisar", icon: "◷", route: "/imports", count: pendingCount },
+                  { label: "Ajustes", icon: "⚙", route: "/settings" },
+                ] as const).map((item) => (
+                  <Pressable key={item.label} accessibilityRole="button"
+                    accessibilityLabel={"count" in item ? `Revisar pendientes (${item.count})` : item.label}
+                    className="min-h-14 flex-row items-center gap-3 overflow-hidden rounded-xl px-2 py-2"
+                    android_ripple={{ color: colors.tint }}
+                    onPress={() => open(item.route)}>
+                    <View className="h-9 w-9 items-center justify-center rounded-xl"
+                      style={{ backgroundColor: colors.tint }}>
+                      <Text className="text-lg font-bold" style={{ color: colors.accent }}>{item.icon}</Text>
+                    </View>
+                    <Text className="flex-1 text-sm font-bold" style={{ color: colors.ink }}>{item.label}</Text>
+                    {"count" in item ? (
+                      <Text className="rounded-full px-2.5 py-1 text-sm font-bold"
+                        style={{ backgroundColor: colors.tint, color: colors.accent }}>{item.count}</Text>
+                    ) : (
+                      <Text className="text-lg" style={{ color: colors.muted }}>›</Text>
+                    )}
+                  </Pressable>
+                ))}
+              </View>
             </ScrollView>
           </SafeAreaView>
         </View>
@@ -304,8 +329,6 @@ const makeHome = (colors: PaletteColors) => StyleSheet.create({
   drawer: { flex: 1, width: "82%", maxWidth: 360, backgroundColor: colors.bg },
   drawerHeader: { paddingHorizontal: 18, paddingVertical: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   menuItems: { padding: 18, gap: 12 },
-  pendingLink: { minHeight: 50, paddingHorizontal: 14, borderRadius: 14, backgroundColor: colors.tint, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  pendingCount: { fontSize: 18, fontWeight: "700", color: colors.accent },
   fab: { position: "absolute", right: 20, bottom: 20, width: 60, height: 60, borderRadius: 30, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center", elevation: 5, zIndex: 1 },
   searchRow: { flexDirection: "row", gap: 10 },
   input: {
