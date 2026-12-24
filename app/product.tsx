@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import * as Clipboard from "expo-clipboard";
 import { Alert, Switch, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { shareProductPhotos } from "../src/services/share";
@@ -20,8 +21,10 @@ import {
 } from "../src/components/ui";
 
 export default function ProductScreen() {
-  const { styles } = useUi();
+  const { colors, styles } = useUi();
   const { code: existingCode, identity } = useLocalSearchParams<{ code?: string; identity?: string }>();
+  const [editing, setEditing] = useState(!existingCode);
+  const [copied, setCopied] = useState(false);
   const repo = useCatalog();
   const [original, setOriginal] = useState<Product | null>(null);
   const [code, setCode] = useState(""),
@@ -168,6 +171,46 @@ export default function ProductScreen() {
   const savedPhotos = [original?.photoPath, ...(original?.extraPhotoPaths ?? [])]
     .flatMap((path) => path ? [photoUri(path)!] : [])
     .filter((uri) => !removedPhotos.includes(uri));
+  if (existingCode && !editing) {
+    if (!original) return <Screen><Text style={styles.note}>Cargando producto…</Text></Screen>;
+    const stock = !original.availabilityKnown
+      ? "Tallas por confirmar"
+      : original.availableSizes.length ? "Tallas disponibles" : "Sin existencias";
+    const displayPrice = original.priceCents === null
+      ? "Precio pendiente" : `$${(original.priceCents / 100).toFixed(2)} USD`;
+    return (
+      <Screen>
+        <PageHeader title={original.brand ?? "Producto"} detail={`Código ${original.code} · ${displayPrice}`} />
+        <Button title="Editar producto" secondary onPress={() => setEditing(true)} disabled={busy} />
+        <Panel title="Fotos">
+          {savedPhotos.length ? (
+            <ProductGallery title="Fotos del producto" uris={savedPhotos} fullscreen
+              onShare={(uri) => void sharePhotos([uri])} shareDisabled={busy} />
+          ) : <Text style={styles.note}>Foto pendiente</Text>}
+          {savedPhotos.length > 1 && (
+            <Button title={`Compartir todas las fotos (${savedPhotos.length})`} secondary
+              onPress={() => sharePhotos([...new Set(savedPhotos)])} disabled={busy} />
+          )}
+        </Panel>
+        <Panel title={stock}>
+          {original.availabilityKnown && original.availableSizes.length > 0 && (
+            <View style={styles.row}>
+              {original.availableSizes.map((size) => (
+                <Text key={size} className="rounded-xl px-3 py-2 text-sm font-bold"
+                  style={{ color: colors.ink, backgroundColor: colors.tint }}>{size}</Text>
+              ))}
+            </View>
+          )}
+          <Button title={copied ? "Código copiado" : "Copiar código"} secondary disabled={busy}
+            onPress={() => {
+              Clipboard.setStringAsync(original.code)
+                .then((success) => { if (success) setCopied(true); })
+                .catch(reportError);
+            }} />
+        </Panel>
+      </Screen>
+    );
+  }
   return (
     <Screen>
       <PageHeader title={existingCode ? `Modelo ${existingCode}` : "Nuevo modelo"}
