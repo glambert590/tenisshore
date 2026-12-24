@@ -136,28 +136,34 @@ export function Button({
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
       onPress={onPress}
-      className="min-h-12 justify-center rounded-2xl border px-4 py-3"
-      style={({ pressed }) => ({
-        backgroundColor: destructive ? "#FFF0F2" : secondary ? colors.tint : accent,
-        borderColor: destructive ? "#F0C9D0" : secondary ? colors.border : accent,
-        opacity: disabled ? 0.45 : pressed ? 0.7 : 1,
-      })}
+      android_ripple={{ color: secondary || destructive ? "#00000016" : "#FFFFFF35" }}
+      style={{
+        minHeight: 48,
+        justifyContent: "center",
+        borderRadius: 16,
+        borderWidth: 1,
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+        overflow: "hidden",
+        backgroundColor: disabled ? colors.bg : destructive ? "#FFF0F2" : secondary ? colors.tint : accent,
+        borderColor: disabled ? colors.border : destructive ? "#F0C9D0" : secondary ? colors.border : accent,
+      }}
     >
       <Text className="text-center text-[15px] font-bold"
-        style={{ color: secondary || destructive ? accent : "white" }}>
+        style={{ color: disabled ? colors.muted : secondary || destructive ? accent : "white" }}>
         {title}
       </Text>
     </Pressable>
   );
 }
 export function Field({ label, ...props }: TextInputProps & { label: string }) {
-  const { styles } = useUi();
+  const { styles, colors } = useUi();
   return (
     <View className="gap-1.5">
       <Text style={styles.label}>{label}</Text>
       <TextInput
         accessibilityLabel={label}
-        placeholderTextColor="#738279"
+        placeholderTextColor={colors.muted}
         style={styles.input}
         autoCorrect={false}
         {...props}
