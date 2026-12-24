@@ -52,16 +52,6 @@ const makeStyles = (colors: PaletteColors) => StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  masthead: {
-    backgroundColor: colors.ink, overflow: "hidden",
-    borderRadius: 24, padding: 22, gap: 8,
-  },
-  mastheadRing: {
-    position: "absolute", top: -65, right: -70, width: 215, height: 215,
-    borderRadius: 108, borderWidth: 26, borderColor: "#FFFFFF18",
-  },
-  mastheadTitle: { color: "white", fontSize: 30, letterSpacing: -0.9, fontWeight: "800" },
-  mastheadDetail: { color: "#FFFFFFD9", fontSize: 14, lineHeight: 21 },
   sectionTitle: { fontSize: 19, fontWeight: "700", letterSpacing: -0.35, color: colors.ink },
   note: { fontSize: 13, lineHeight: 20, color: colors.muted },
 });
@@ -97,21 +87,29 @@ export function Screen({
   );
 }
 export function PageHeader({ title, detail }: { title: string; detail?: string }) {
-  const { styles } = useUi();
+  const { colors } = useUi();
   return (
-    <View style={styles.masthead}>
-      <View pointerEvents="none" style={styles.mastheadRing} />
-      <Text accessibilityRole="header" style={styles.mastheadTitle}>{title}</Text>
-      {detail && <Text style={styles.mastheadDetail}>{detail}</Text>}
+    <View className="relative min-h-28 justify-center gap-2 overflow-hidden rounded-[28px] px-6 py-5"
+      style={{ backgroundColor: colors.ink }}>
+      <View pointerEvents="none"
+        className="absolute -right-12 -top-20 h-56 w-56 rotate-12 rounded-[48px] border-[24px] border-white/10" />
+      <View pointerEvents="none"
+        className="absolute -bottom-20 -right-12 h-44 w-44 rotate-12 rounded-[40px] opacity-40"
+        style={{ backgroundColor: colors.accent }} />
+      <Text accessibilityRole="header" className="text-3xl font-black tracking-tight text-white">{title}</Text>
+      {detail && <Text className="text-sm leading-5 text-white/80">{detail}</Text>}
     </View>
   );
 }
 
 export function Panel({ title, children }: { title: string; children: ReactNode }) {
-  const { styles } = useUi();
+  const { colors, styles } = useUi();
   return (
-    <View style={styles.card}>
-      <Text accessibilityRole="header" style={styles.sectionTitle}>{title}</Text>
+    <View className="gap-4 rounded-[24px] border bg-white p-4" style={{ borderColor: colors.border }}>
+      <View className="flex-row items-center gap-3">
+        <View className="h-5 w-1 rounded-full" style={{ backgroundColor: colors.accent }} />
+        <Text accessibilityRole="header" style={styles.sectionTitle}>{title}</Text>
+      </View>
       {children}
     </View>
   );
@@ -138,24 +136,15 @@ export function Button({
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
       onPress={onPress}
+      className="min-h-12 justify-center rounded-2xl border px-4 py-3"
       style={({ pressed }) => ({
         backgroundColor: destructive ? "#FFF0F2" : secondary ? colors.tint : accent,
-        borderWidth: 1,
         borderColor: destructive ? "#F0C9D0" : secondary ? colors.border : accent,
-        padding: 13,
-        borderRadius: 14,
-        minHeight: 48,
         opacity: disabled ? 0.45 : pressed ? 0.7 : 1,
       })}
     >
-      <Text
-        style={{
-          color: secondary || destructive ? accent : "white",
-          fontSize: 15,
-          fontWeight: "600",
-          textAlign: "center",
-        }}
-      >
+      <Text className="text-center text-[15px] font-bold"
+        style={{ color: secondary || destructive ? accent : "white" }}>
         {title}
       </Text>
     </Pressable>
@@ -164,7 +153,7 @@ export function Button({
 export function Field({ label, ...props }: TextInputProps & { label: string }) {
   const { styles } = useUi();
   return (
-    <View style={{ gap: 5 }}>
+    <View className="gap-1.5">
       <Text style={styles.label}>{label}</Text>
       <TextInput
         accessibilityLabel={label}

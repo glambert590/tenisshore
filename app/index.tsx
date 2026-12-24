@@ -18,7 +18,7 @@ import { useCatalog } from "../src/data/context";
 import type { Product } from "../src/domain/types";
 import { filterProducts, productKey } from "../src/domain/catalog";
 import { CatalogCard } from "../src/components/CatalogCard";
-import { Button, Screen, useUi, reportError } from "../src/components/ui";
+import { Button, PageHeader, Screen, useUi, reportError } from "../src/components/ui";
 
 export default function CatalogScreen() {
   const { colors } = useUi();
@@ -146,7 +146,7 @@ export default function CatalogScreen() {
         keyboardDismissMode="on-drag"
         ListHeaderComponent={
           <View style={home.header}>
-            <Text accessibilityRole="header" style={home.title}>Catálogo</Text>
+            <PageHeader title="Catálogo" detail={`${products.length} productos`} />
             <View style={home.searchRow}>
               <TextInput
                 accessibilityLabel="Buscar por código"
@@ -268,7 +268,7 @@ export default function CatalogScreen() {
       <Pressable accessibilityRole="button" accessibilityLabel="Agregar producto"
         style={[home.fab, selectedCodes.length > 0 && { bottom: 84 }]}
         onPress={() => open("/product")}>
-        <Text style={home.plus}>+</Text>
+        <Text className="text-[38px] font-medium leading-[42px] text-white">+</Text>
       </Pressable>
       {selectedCodes.length > 0 && (
         <View style={home.selectionBar}>
@@ -307,7 +307,6 @@ const makeHome = (colors: PaletteColors) => StyleSheet.create({
   pendingLink: { minHeight: 50, paddingHorizontal: 14, borderRadius: 14, backgroundColor: colors.tint, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   pendingCount: { fontSize: 18, fontWeight: "700", color: colors.accent },
   fab: { position: "absolute", right: 20, bottom: 20, width: 60, height: 60, borderRadius: 30, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center", elevation: 5, zIndex: 1 },
-  plus: { fontSize: 36, lineHeight: 39, color: "white" },
   searchRow: { flexDirection: "row", gap: 10 },
   input: {
     height: 48,

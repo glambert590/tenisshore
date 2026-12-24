@@ -14,9 +14,9 @@ export function ProductGallery({ uris, onShare, shareDisabled, title = "Fotos ad
   if (!uris.length) return null;
   const shown = selection && uris.includes(selection) ? selection : uris[0];
   return (
-    <View style={{ gap: 8 }}>
+    <View className="gap-3">
       <Text style={styles.label}>{title}</Text>
-      <Image source={{ uri: shown }} style={{ width: "100%", aspectRatio: 1.16, borderRadius: 16, backgroundColor: colors.tint }}
+      <Image source={{ uri: shown }} className="aspect-[1.16] w-full rounded-3xl" style={{ backgroundColor: colors.tint }}
         resizeMode="contain" accessibilityLabel="Foto adicional seleccionada" />
       {uris.length > 1 && (
         <ScrollView horizontal contentContainerStyle={{ gap: 8 }}>
