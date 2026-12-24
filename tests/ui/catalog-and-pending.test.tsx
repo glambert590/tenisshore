@@ -6,6 +6,7 @@ import {
   fireEventAsync,
   waitFor,
 } from "@testing-library/react-native";
+import { AccessibilityInfo } from "react-native";
 import { router } from "expo-router";
 import CatalogScreen from "../../app/index";
 import ImportsScreen from "../../app/imports";
@@ -78,6 +79,7 @@ const draft: ImportDraft = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
   mockRepo.list.mockResolvedValue([
     product,
     { ...product, code: "64.10", brand: "Adidas", availableSizes: [36] },
