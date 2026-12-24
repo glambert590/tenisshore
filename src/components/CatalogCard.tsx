@@ -41,8 +41,8 @@ export function CatalogCard({
         : colors.accent;
   return (
     <View
+      className="overflow-hidden rounded-3xl border bg-white"
       style={[
-        card.container,
         {
           width,
           borderColor: selected ? colors.accent : colors.border,
@@ -56,14 +56,15 @@ export function CatalogCard({
         accessibilityLabel={`Ver ficha ${product.brand ?? ""} ${product.code}`}
         style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
       >
-        <View style={card.photo}>
+        <View className="relative aspect-square items-center justify-center overflow-hidden" style={{ backgroundColor: colors.tint }}>
+          <View pointerEvents="none" className="absolute -bottom-10 -left-10 h-32 w-32 rotate-12 rounded-[28px] bg-white/35" />
           {product.photoPath ? (
             <Image
               source={{
                 uri: photoUri(product.thumbnailPath ?? product.photoPath)!,
               }}
               resizeMode="contain"
-              style={card.image}
+              className="h-full w-full"
               accessibilityLabel={`Foto del modelo ${product.code}`}
             />
           ) : (
@@ -73,13 +74,13 @@ export function CatalogCard({
             <Text style={card.photoCount}>+{product.extraPhotoPaths.length} fotos</Text>
           )}
         </View>
-        <View style={card.body}>
-          <Text style={card.brand} numberOfLines={1}>
+        <View className="gap-1 px-3 pt-3">
+          <Text className="text-[15px] font-extrabold tracking-tight" style={{ color: colors.ink }} numberOfLines={1}>
             {product.brand ?? "Marca pendiente"}
           </Text>
-          <View style={card.detailRow}>
+          <View className="flex-row items-center justify-between gap-1">
             <Text style={card.code} numberOfLines={1}>{product.code}</Text>
-            <Text style={card.status} numberOfLines={1}>
+            <Text className="shrink rounded-full px-1.5 text-[10px] font-bold" style={{ backgroundColor: colors.tint }} numberOfLines={1}>
               <Text style={{ color: statusColor }}>{status}</Text>
             </Text>
           </View>
@@ -113,7 +114,7 @@ export function CatalogCard({
           </Text>
         </View>
       </Pressable>
-      <View style={card.footer}>
+      <View className="min-h-12 flex-row items-center justify-between gap-1 px-3">
         <Text style={card.price} numberOfLines={1}>
           {product.priceCents === null ? "Sin precio" : `$${(product.priceCents / 100).toFixed(2)}`}
           {product.priceCents !== null && <Text style={card.currency}> USD</Text>}
@@ -122,9 +123,10 @@ export function CatalogCard({
           accessibilityRole="button"
           accessibilityLabel={`Compartir modelo ${product.code}`}
           onPress={onShare}
-          style={({ pressed }) => [card.share, pressed && { opacity: 0.6 }]}
+          className="min-h-11 justify-center"
+          style={({ pressed }) => pressed ? { opacity: 0.6 } : undefined}
         >
-          <Text style={card.shareText}>Compartir</Text>
+          <Text className="rounded-full px-2 py-1.5 text-[10px] font-bold" style={{ backgroundColor: colors.tint, color: colors.accent }}>Compartir</Text>
         </Pressable>
       </View>
     </View>
@@ -132,20 +134,8 @@ export function CatalogCard({
 }
 
 const makeCard = (colors: PaletteColors) => StyleSheet.create({
-  container: { backgroundColor: "white", borderRadius: 18, overflow: "hidden" },
-  photo: {
-    aspectRatio: 1,
-    backgroundColor: colors.tint,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  image: { width: "100%", height: "100%" },
   placeholder: { color: colors.muted, fontSize: 12 },
-  body: { paddingHorizontal: 10, paddingTop: 9, gap: 3 },
-  brand: { color: colors.ink, fontSize: 14, fontWeight: "700" },
-  detailRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4 },
   code: { fontSize: 12, color: colors.muted, fontWeight: "600", flexShrink: 1 },
-  status: { fontSize: 10, fontWeight: "600", flexShrink: 1 },
   sizes: { color: colors.muted, fontSize: 11, lineHeight: 16 },
   price: { fontSize: 16, fontWeight: "700", color: colors.accent, flexShrink: 1 },
   currency: { fontSize: 9, color: colors.muted, fontWeight: "500" },
@@ -154,8 +144,6 @@ const makeCard = (colors: PaletteColors) => StyleSheet.create({
     paddingVertical: 3, borderRadius: 6, backgroundColor: "white",
     color: colors.ink, fontSize: 10, fontWeight: "600",
   },
-  footer: { flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingHorizontal: 10, gap: 2 },
   selectTarget: {
     position: "absolute",
     right: 2,
@@ -173,11 +161,5 @@ const makeCard = (colors: PaletteColors) => StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  share: {
-    minHeight: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingLeft: 4,
-  },
-  shareText: { color: colors.accent, fontSize: 12, fontWeight: "600" },
+
 });
