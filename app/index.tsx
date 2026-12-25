@@ -25,6 +25,7 @@ export default function CatalogScreen() {
   const { colors } = useUi();
   const home = useMemo(() => makeHome(colors), [colors]);
   const [menu, setMenu] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   function open(path: "/product" | "/imports" | "/settings" | "/invoices") {
     setMenu(false);
     router.push(path);
@@ -76,6 +77,7 @@ export default function CatalogScreen() {
     .map((p) => productKey(p.code, p.brand));
   const allSelected =
     visible.length > 0 && selectedCodes.length === visible.length;
+  const activeFilters = [size.trim() && `Talla ${size.trim()}`, brand].filter(Boolean);
   const hasFilters = !!(code || brand || size);
   function clearFilters() {
     setCode("");
@@ -136,50 +138,68 @@ export default function CatalogScreen() {
                   setSelected(new Set());
                 }}
               />
-              <TextInput
-                accessibilityLabel="Talla exacta"
-                placeholder="Talla"
-                placeholderTextColor={colors.muted}
-                style={[home.input, { width: 90 }]}
-                value={size}
-                keyboardType="decimal-pad"
-                returnKeyType="done"
-                onSubmitEditing={Keyboard.dismiss}
-                onChangeText={(value) => {
-                  setSize(value);
-                  setSelected(new Set());
-                }}
-              />
+              <Pressable accessibilityRole="button" accessibilityLabel="Filtros"
+                accessibilityState={{ expanded: filtersOpen }}
+                accessibilityHint={activeFilters.length ? activeFilters.join(", ") : undefined}
+                onPress={() => setFiltersOpen((open) => !open)}
+                android_ripple={{ color: colors.border }}
+                style={[home.filterButton, (filtersOpen || activeFilters.length > 0) && { backgroundColor: colors.tint }]}>
+                <View style={home.filterIcon} importantForAccessibility="no-hide-descendants">
+                  {[22, 15, 8].map((width) => (
+                    <View key={width} style={{ width, height: 2, borderRadius: 1, backgroundColor: colors.accent }} />
+                  ))}
+                </View>
+                {activeFilters.length > 0 && (
+                  <Text style={home.filterCount}>{activeFilters.length}</Text>
+                )}
+              </Pressable>
             </View>
-            {invalidSize && (
-              <Text accessibilityRole="alert" style={home.warning}>
-                Introduce una talla entera o media talla, por ejemplo 37.5.
-              </Text>
-            )}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={home.brands}
-            >
-              {["", ...brands].map((b) => (
-                <Pressable
-                  key={b || "all"}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: brand === b }}
-                  onPress={() => {
-                    setBrand(b);
+            {filtersOpen && (
+              <View style={home.filterPanel}>
+                <Text style={home.filterLabel}>Talla</Text>
+                <TextInput
+                  accessibilityLabel="Talla exacta"
+                  placeholder="Ej. 37.5"
+                  placeholderTextColor={colors.muted}
+                  style={home.input}
+                  value={size}
+                  keyboardType="decimal-pad"
+                  returnKeyType="done"
+                  onSubmitEditing={Keyboard.dismiss}
+                  onChangeText={(value) => {
+                    setSize(value);
                     setSelected(new Set());
                   }}
-                  style={[home.brand, brand === b && home.activeBrand]}
-                >
-                  <Text
-                    style={[home.brandText, brand === b && { color: "white" }]}
-                  >
-                    {b || "Todas las marcas"}
+                />
+                {invalidSize && (
+                  <Text accessibilityRole="alert" style={home.warning}>
+                    Introduce una talla entera o media talla, por ejemplo 37.5.
                   </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
+                )}
+                <Text style={home.filterLabel}>Marca</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={home.brands}>
+                  {["", ...brands].map((b) => (
+                    <Pressable key={b || "all"} accessibilityRole="button"
+                      accessibilityState={{ selected: brand === b }}
+                      onPress={() => {
+                        setBrand(b);
+                        setSelected(new Set());
+                      }}
+                      style={[home.brand, brand === b && home.activeBrand]}>
+                      <Text style={[home.brandText, brand === b && { color: "white" }]}>
+                        {b || "Todas las marcas"}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              </View>
+            )}
+            {!filtersOpen && activeFilters.length > 0 && (
+              <Text style={invalidSize ? home.warning : home.activeFilters}>
+                {invalidSize ? "Revisa la talla en Filtros." : activeFilters.join(" · ")}
+              </Text>
+            )}
             <View style={home.resultsRow}>
               <Text style={home.resultCount}>{visible.length} modelos</Text>
               {hasFilters && (
@@ -270,6 +290,21 @@ const makeHome = (colors: PaletteColors) => StyleSheet.create({
   header: { gap: 12, paddingBottom: 6 },
   toolbar: { flexDirection: "row", alignItems: "center", paddingHorizontal: 18, paddingBottom: 2, gap: 4 },
   fab: { position: "absolute", right: 20, bottom: 20, width: 60, height: 60, borderRadius: 30, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center", elevation: 9, shadowColor: colors.ink, shadowOpacity: 0.26, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, zIndex: 1 },
+  filterButton: {
+    minWidth: 50, height: 48, borderRadius: 13, borderWidth: 1, borderColor: colors.border,
+    backgroundColor: "white", justifyContent: "center", alignItems: "center",
+  },
+  filterIcon: { alignItems: "center", gap: 4 },
+  filterCount: {
+    position: "absolute", right: 2, top: 2, backgroundColor: colors.accent, color: "white",
+    borderRadius: 9, paddingHorizontal: 4, fontSize: 10, fontWeight: "700",
+  },
+  filterPanel: {
+    padding: 12, gap: 8, borderWidth: 1, borderColor: colors.border,
+    backgroundColor: colors.bg, borderRadius: 16,
+  },
+  filterLabel: { color: colors.ink, fontSize: 13, fontWeight: "700" },
+  activeFilters: { color: colors.accent, fontSize: 13, fontWeight: "700" },
   searchRow: { flexDirection: "row", gap: 10 },
   input: {
     height: 48,

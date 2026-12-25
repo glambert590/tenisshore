@@ -134,11 +134,15 @@ test("catalog selection sends only the selected model to WhatsApp", async () => 
 test("compact filters preserve exact half sizes and can be cleared", async () => {
   await renderAsync(<CatalogScreen />);
   await screen.findByText("71.10");
+  await fireEventAsync.press(screen.getByRole("button", { name: "Filtros" }));
   await fireEventAsync.changeText(
     screen.getByLabelText("Talla exacta"),
     "37.5",
   );
   expect(screen.getByText("71.10")).toBeTruthy();
+  expect(screen.queryByText("64.10")).toBeNull();
+  await fireEventAsync.press(screen.getByRole("button", { name: "Filtros" }));
+  expect(screen.getByText("Talla 37.5")).toBeTruthy();
   expect(screen.queryByText("64.10")).toBeNull();
   await fireEventAsync.press(
     screen.getByRole("button", { name: "Limpiar filtros" }),
