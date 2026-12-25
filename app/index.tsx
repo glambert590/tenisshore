@@ -268,7 +268,7 @@ export default function CatalogScreen() {
 const makeHome = (colors: PaletteColors) => StyleSheet.create({
   list: { padding: 18, gap: 12, paddingBottom: 96 },
   header: { gap: 12, paddingBottom: 6 },
-  toolbar: { flexDirection: "row", alignItems: "center", paddingHorizontal: 18, paddingBottom: 8, gap: 9 },
+  toolbar: { flexDirection: "row", alignItems: "center", paddingHorizontal: 18, paddingBottom: 2, gap: 4 },
   fab: { position: "absolute", right: 20, bottom: 20, width: 60, height: 60, borderRadius: 30, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center", elevation: 9, shadowColor: colors.ink, shadowOpacity: 0.26, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, zIndex: 1 },
   searchRow: { flexDirection: "row", gap: 10 },
   input: {

@@ -18,6 +18,7 @@ function Navigation() {
         screenOptions={{
           animation: "slide_from_right",
           headerTitle: BrandMark,
+          headerShadowVisible: false,
           headerTintColor: colors.ink,
           headerStyle: { backgroundColor: colors.bg },
           contentStyle: { backgroundColor: colors.bg },

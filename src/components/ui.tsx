@@ -91,7 +91,7 @@ export function PageHeader({ title, detail, compact = false }: { title: string; 
   if (compact) {
     return (
       <View className="gap-1 border-b pb-3" style={{ borderColor: colors.border }}>
-        <Text accessibilityRole="header" className="text-xl font-bold" style={{ color: colors.ink }}>{title}</Text>
+        <Text accessibilityRole="header" className="text-[25px] font-extrabold tracking-tight" style={{ color: colors.ink }}>{title}</Text>
         {detail && <Text className="text-sm leading-5" style={{ color: colors.muted }}>{detail}</Text>}
       </View>
     );
