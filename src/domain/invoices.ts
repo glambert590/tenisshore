@@ -7,6 +7,7 @@ export interface InvoiceTemplate {
 
 export interface Invoice {
   id: string;
+  name?: string;
   templateName: string;
   business: string;
   createdAt: string;

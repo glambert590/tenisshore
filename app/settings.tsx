@@ -114,7 +114,7 @@ export default function SettingsScreen() {
   }
   return (
     <Screen>
-      <PageHeader title="Ajustes" detail={`Tenisshore · versión ${version}`} />
+      <PageHeader title="Ajustes" detail={`Versión ${version}`} />
       <Panel title="Paleta de colores">
         <View style={styles.row}>
           {(Object.keys(palettes) as (keyof typeof palettes)[]).map((key) => (
