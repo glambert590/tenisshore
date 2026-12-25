@@ -228,3 +228,17 @@ test("a shared code keeps separate brands through stock updates, backup restore 
   await repo.deleteProduct("22", "NIKE");
   assert.deepEqual((await repo.list()).map((p) => p.brand), ["Adidas"]);
 });
+
+test("editing a template leaves the saved invoice text in history intact", async () => {
+  const repo = setup();
+  await repo.init();
+  const template = { id: "client", name: "Cliente", business: "Tienda", body: "Total: {Total}" };
+  await repo.saveInvoiceTemplate(template);
+  await repo.saveInvoice({
+    id: "sale", templateName: "Cliente", business: "Tienda",
+    createdAt: "2026-12-26T12:00:00Z", text: "Total: $33",
+  });
+  await repo.saveInvoiceTemplate({ ...template, body: "Importe: {Total}" });
+  assert.equal((await repo.listInvoiceTemplates())[0].body, "Importe: {Total}");
+  assert.equal((await repo.listInvoices())[0].text, "Total: $33");
+});

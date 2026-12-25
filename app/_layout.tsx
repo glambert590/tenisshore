@@ -26,6 +26,7 @@ function Navigation() {
           name="product"
           options={{ title: "Ficha del producto" }}
         />
+        <Stack.Screen name="invoices" options={{ title: "Facturas" }} />
         <Stack.Screen name="imports" options={{ title: "Importaciones" }} />
         <Stack.Screen
           name="settings"

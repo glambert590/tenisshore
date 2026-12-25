@@ -27,7 +27,7 @@ export default function CatalogScreen() {
   const { colors } = useUi();
   const home = useMemo(() => makeHome(colors), [colors]);
   const [menu, setMenu] = useState(false);
-  function open(path: "/product" | "/imports" | "/settings") {
+  function open(path: "/product" | "/imports" | "/settings" | "/invoices") {
     setMenu(false);
     router.push(path);
   }
@@ -162,6 +162,7 @@ export default function CatalogScreen() {
                   {([
                     { label: "Importar fichas y tablas", icon: "↓", route: "/imports" },
                     { label: "Por revisar", icon: "◷", route: "/imports", count: pendingCount },
+                    { label: "Facturas", icon: "▤", route: "/invoices" },
                     { label: "Ajustes", icon: "⚙", route: "/settings" },
                   ] as const).map((item) => (
                     <Pressable key={item.label} accessibilityRole="button"

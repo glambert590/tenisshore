@@ -1,3 +1,4 @@
+import type { Invoice, InvoiceTemplate } from "../domain/invoices.ts";
 import {
   applyRows,
   blankProduct,
@@ -54,7 +55,7 @@ export class CatalogRepository {
       await this.db.exec("PRAGMA journal_mode = WAL");
       await this.transaction(async () => {
         await this.db.exec(
-          "CREATE TABLE IF NOT EXISTS products (code TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS drafts (id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL);",
+          "CREATE TABLE IF NOT EXISTS products (code TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS drafts (id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS invoice_templates (id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS invoices (id TEXT PRIMARY KEY NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL);",
         );
         if ((versions[0]?.user_version ?? 0) < 2) {
           const products = await this.load();
@@ -238,6 +239,31 @@ export class CatalogRepository {
           await this.db.run("DELETE FROM drafts WHERE id = ?", [id]);
       });
     });
+  }
+  listInvoiceTemplates(): Promise<InvoiceTemplate[]> {
+    return this.exclusive(async () =>
+      (await this.db.all<{ payload: string }>("SELECT payload FROM invoice_templates"))
+        .map((row) => JSON.parse(row.payload) as InvoiceTemplate)
+        .sort((a, b) => a.business.localeCompare(b.business) || a.name.localeCompare(b.name)),
+    );
+  }
+  saveInvoiceTemplate(template: InvoiceTemplate): Promise<void> {
+    return this.exclusive(() => this.db.run(
+      "INSERT INTO invoice_templates(id, payload) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET payload = excluded.payload",
+      [template.id, JSON.stringify(template)],
+    ));
+  }
+  listInvoices(): Promise<Invoice[]> {
+    return this.exclusive(async () =>
+      (await this.db.all<{ payload: string }>("SELECT payload FROM invoices ORDER BY created_at DESC, id DESC"))
+        .map((row) => JSON.parse(row.payload) as Invoice),
+    );
+  }
+  saveInvoice(invoice: Invoice): Promise<void> {
+    return this.exclusive(() => this.db.run(
+      "INSERT INTO invoices(id, created_at, payload) VALUES (?, ?, ?)",
+      [invoice.id, invoice.createdAt, JSON.stringify(invoice)],
+    ));
   }
   restore(manifest: unknown): Promise<void> {
     return this.exclusive(async () => {
