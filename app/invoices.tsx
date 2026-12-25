@@ -1,9 +1,10 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { Stack, useFocusEffect } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import { uuid } from "expo-modules-core";
 import { Button, Field, PageHeader, Panel, Screen, reportError, useUi } from "../src/components/ui";
+import { AppDrawer, MenuControl } from "../src/components/AppDrawer";
 import { useCatalog } from "../src/data/context";
 import { invoiceFields, invoiceTextParts, renderInvoice, type Invoice, type InvoiceTemplate } from "../src/domain/invoices";
 import { shareInvoiceText } from "../src/services/share";
@@ -24,6 +25,8 @@ export default function InvoicesScreen() {
   const { colors, styles } = useUi();
   const [templates, setTemplates] = useState<InvoiceTemplate[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [menu, setMenu] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
   const [tab, setTab] = useState<"history" | "templates">("history");
   const [mode, setMode] = useState<ViewMode>({ kind: "list" });
   const [values, setValues] = useState(new Map<string, string>());
@@ -41,9 +44,9 @@ export default function InvoicesScreen() {
 
   useFocusEffect(useCallback(() => {
     let active = true;
-    Promise.all([repo.listInvoiceTemplates(), repo.listInvoices()])
-      .then(([items, history]) => {
-        if (active) { setTemplates(items); setInvoices(history); }
+    Promise.all([repo.listInvoiceTemplates(), repo.listInvoices(), repo.listDrafts()])
+      .then(([items, history, drafts]) => {
+        if (active) { setTemplates(items); setInvoices(history); setPendingCount(drafts.length); }
       })
       .catch((error) => { if (active) reportError(error); });
     return () => { active = false; };
@@ -131,11 +134,23 @@ export default function InvoicesScreen() {
     );
   }
 
+  function goBack() {
+    if (mode.kind === "editInvoice") viewInvoice(mode.invoice);
+    else if (mode.kind === "compose") setMode({ kind: "choose" });
+    else setMode({ kind: "list" });
+  }
+
   return (
     <Screen>
+      <Stack.Screen options={{
+        headerBackVisible: false,
+        headerLeft: () => <MenuControl back={mode.kind !== "list"} disabled={busy}
+          onPress={mode.kind === "list" ? () => setMenu(true) : goBack} />,
+      }} />
+      <AppDrawer visible={menu} pendingCount={pendingCount} current="/invoices" onClose={() => setMenu(false)} />
       {mode.kind === "list" && (
         <>
-          <PageHeader title="Facturas" />
+          <PageHeader compact title="Facturas" />
           <View accessibilityRole="tablist" className="flex-row rounded-2xl p-1" style={{ backgroundColor: colors.tint }}>
             {([["history", "Historial"], ["templates", "Plantillas"]] as const).map(([key, label]) => (
               <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: tab === key }}
@@ -165,7 +180,7 @@ export default function InvoicesScreen() {
 
       {mode.kind === "choose" && (
         <>
-          <PageHeader title="Elige una plantilla" />
+          <PageHeader compact title="Elige una plantilla" />
           {templates.map((item) => entry(item.name, item.business, () => compose(item), item.id))}
           {!templates.length && <Button title="Crear mi primera plantilla" onPress={() => editTemplate()} />}
         </>
@@ -173,7 +188,7 @@ export default function InvoicesScreen() {
 
       {mode.kind === "template" && (
         <>
-          <PageHeader title={templates.some((item) => item.id === mode.template.id) ? "Editar plantilla" : "Nueva plantilla"} />
+          <PageHeader compact title={templates.some((item) => item.id === mode.template.id) ? "Editar plantilla" : "Nueva plantilla"} />
           <Panel title="Nombre y negocio">
             <Field label="Nombre de la plantilla" value={mode.template.name} editable={!busy}
               onChangeText={(name) => changeTemplate({ name })} placeholder="Venta al cliente" />
@@ -246,7 +261,7 @@ export default function InvoicesScreen() {
 
       {mode.kind === "compose" && (
         <>
-          <PageHeader title="Nueva factura" detail={[mode.template.name, mode.template.business].filter(Boolean).join(" · ")} />
+          <PageHeader compact title="Nueva factura" detail={[mode.template.name, mode.template.business].filter(Boolean).join(" · ")} />
           <Panel title="Identificación">
             <Field label="Nombre de la factura" value={invoiceName} onChangeText={setInvoiceName}
               editable={!busy} placeholder="Ej. Venta a Ana" />
@@ -282,7 +297,7 @@ export default function InvoicesScreen() {
 
       {mode.kind === "invoice" && (
         <>
-          <PageHeader title={mode.invoice.name || "Factura guardada"}
+          <PageHeader compact title={mode.invoice.name || "Factura guardada"}
             detail={`Plantilla: ${mode.invoice.templateName} · Creada: ${new Date(mode.invoice.createdAt).toLocaleString("es-VE")}`} />
           <Button title="Editar factura" secondary disabled={busy} onPress={() => {
             setInvoiceName(mode.invoice.name ?? "");
@@ -304,7 +319,7 @@ export default function InvoicesScreen() {
 
       {mode.kind === "editInvoice" && (
         <>
-          <PageHeader title="Editar factura" detail={`Plantilla: ${mode.invoice.templateName}`} />
+          <PageHeader compact title="Editar factura" detail={`Plantilla: ${mode.invoice.templateName}`} />
           <Panel title="Datos de la factura">
             <Field label="Nombre de la factura" value={invoiceName} onChangeText={setInvoiceName} editable={!busy} />
             <Field label="Texto para enviar" multiline value={invoiceText} onChangeText={setInvoiceText}
@@ -323,8 +338,8 @@ export default function InvoicesScreen() {
       )}
 
       {mode.kind !== "list" && (
-        <Button title={mode.kind === "invoice" ? "Volver al historial" : "Volver a Facturas"}
-          secondary disabled={busy} onPress={() => mode.kind === "editInvoice" ? viewInvoice(mode.invoice) : setMode({ kind: "list" })} />
+        <Button title={mode.kind === "invoice" ? "Volver al historial" : mode.kind === "compose" ? "Volver a plantillas" : "Volver"}
+          secondary disabled={busy} onPress={goBack} />
       )}
     </Screen>
   );

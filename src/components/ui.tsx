@@ -86,8 +86,16 @@ export function Screen({
     </SafeAreaView>
   );
 }
-export function PageHeader({ title, detail }: { title: string; detail?: string }) {
+export function PageHeader({ title, detail, compact = false }: { title: string; detail?: string; compact?: boolean }) {
   const { colors } = useUi();
+  if (compact) {
+    return (
+      <View className="gap-1 border-b pb-3" style={{ borderColor: colors.border }}>
+        <Text accessibilityRole="header" className="text-xl font-bold" style={{ color: colors.ink }}>{title}</Text>
+        {detail && <Text className="text-sm leading-5" style={{ color: colors.muted }}>{detail}</Text>}
+      </View>
+    );
+  }
   return (
     <View className="relative min-h-28 justify-center gap-2 overflow-hidden rounded-[28px] px-6 py-5"
       style={{ backgroundColor: colors.ink }}>
