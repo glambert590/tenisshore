@@ -60,3 +60,23 @@ export async function shareProductPhotos(uris: string[]): Promise<void> {
     failOnCancel: false,
   });
 }
+
+
+export async function shareInvoiceText(message: string): Promise<void> {
+  const regular = (await Share.isPackageInstalled("com.whatsapp")).isInstalled;
+  const business = !regular && (await Share.isPackageInstalled("com.whatsapp.w4b")).isInstalled;
+  try {
+    if (regular || business) {
+      await Share.shareSingle({
+        social: regular ? Social.Whatsapp : Social.Whatsappbusiness,
+        message,
+        type: "text/plain",
+      });
+    } else {
+      await Share.open({ message, type: "text/plain", failOnCancel: false });
+    }
+  } catch (error) {
+    if (error instanceof Error && /cancel|dismiss/i.test(error.message)) return;
+    throw error;
+  }
+}
