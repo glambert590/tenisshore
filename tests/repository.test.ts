@@ -242,3 +242,17 @@ test("editing a template leaves the saved invoice text in history intact", async
   assert.equal((await repo.listInvoiceTemplates())[0].body, "Importe: {Total}");
   assert.equal((await repo.listInvoices())[0].text, "Total: $33");
 });
+
+test("an edited invoice remains a single record with the original creation date and template", async () => {
+  const repo = setup();
+  await repo.init();
+  const original = {
+    id: "one", name: "Venta a Ana", templateName: "Cliente", business: "Tienda",
+    createdAt: "2026-12-26T12:00:00Z", text: "Total: $33",
+  };
+  await repo.saveInvoice(original);
+  await repo.updateInvoice({ ...original, name: "Pedido de Ana", text: "Total: $34" });
+  assert.deepEqual(await repo.listInvoices(), [
+    { ...original, name: "Pedido de Ana", text: "Total: $34" },
+  ]);
+});

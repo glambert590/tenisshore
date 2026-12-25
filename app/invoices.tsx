@@ -16,7 +16,8 @@ type ViewMode =
   | { kind: "choose" }
   | { kind: "template"; template: InvoiceTemplate }
   | { kind: "compose"; template: InvoiceTemplate }
-  | { kind: "invoice"; invoice: Invoice };
+  | { kind: "invoice"; invoice: Invoice }
+  | { kind: "editInvoice"; invoice: Invoice };
 
 export default function InvoicesScreen() {
   const repo = useCatalog();
@@ -26,6 +27,8 @@ export default function InvoicesScreen() {
   const [tab, setTab] = useState<"history" | "templates">("history");
   const [mode, setMode] = useState<ViewMode>({ kind: "list" });
   const [values, setValues] = useState(new Map<string, string>());
+  const [invoiceName, setInvoiceName] = useState("");
+  const [invoiceText, setInvoiceText] = useState("");
   const [custom, setCustom] = useState("");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -102,6 +105,7 @@ export default function InvoicesScreen() {
   }
 
   function compose(chosen: InvoiceTemplate) {
+    setInvoiceName("");
     setValues(new Map(invoiceFields(chosen.body)
       .filter((field) => field.toLowerCase() === "fecha")
       .map((field) => [field, new Date().toLocaleDateString("es-VE")])));
@@ -150,8 +154,8 @@ export default function InvoicesScreen() {
           ) : (
             <>
               <Button title="Nueva factura" onPress={() => setMode({ kind: "choose" })} />
-              {invoices.map((item) => entry(item.templateName,
-                [item.business, new Date(item.createdAt).toLocaleString("es-VE")].filter(Boolean).join(" · "),
+              {invoices.map((item) => entry(item.name?.trim() || "Factura sin nombre",
+                `Plantilla: ${item.templateName}\nCreada: ${new Date(item.createdAt).toLocaleString("es-VE")}`,
                 () => viewInvoice(item), item.id))}
               {!invoices.length && <Text style={styles.note}>Aquí aparecen las facturas que guardes.</Text>}
             </>
@@ -243,6 +247,11 @@ export default function InvoicesScreen() {
       {mode.kind === "compose" && (
         <>
           <PageHeader title="Nueva factura" detail={[mode.template.name, mode.template.business].filter(Boolean).join(" · ")} />
+          <Panel title="Identificación">
+            <Field label="Nombre de la factura" value={invoiceName} onChangeText={setInvoiceName}
+              editable={!busy} placeholder="Ej. Venta a Ana" />
+            <Text style={styles.note}>Este nombre identifica la factura en tu historial.</Text>
+          </Panel>
           {fields.length > 0 && (
             <Panel title="Datos de la venta">
               {fields.map((field) => (
@@ -253,7 +262,10 @@ export default function InvoicesScreen() {
           )}
           {preview && <Panel title="Vista previa"><Text selectable style={styles.subtitle}>{preview}</Text></Panel>}
           <Button title="Guardar factura" disabled={busy} onPress={() => perform(async () => {
+            const name = invoiceName.trim();
+            if (!name) throw new Error("Escribe un nombre para identificar la factura.");
             const invoice: Invoice = {
+              name,
               id: uuid.v4(),
               createdAt: new Date().toISOString(),
               templateName: mode.template.name,
@@ -270,7 +282,13 @@ export default function InvoicesScreen() {
 
       {mode.kind === "invoice" && (
         <>
-          <PageHeader title="Factura guardada" detail={[mode.invoice.templateName, mode.invoice.business].filter(Boolean).join(" · ")} />
+          <PageHeader title={mode.invoice.name || "Factura guardada"}
+            detail={`Plantilla: ${mode.invoice.templateName} · Creada: ${new Date(mode.invoice.createdAt).toLocaleString("es-VE")}`} />
+          <Button title="Editar factura" secondary disabled={busy} onPress={() => {
+            setInvoiceName(mode.invoice.name ?? "");
+            setInvoiceText(mode.invoice.text);
+            setMode({ kind: "editInvoice", invoice: mode.invoice });
+          }} />
           <Panel title="Texto de la factura">
             <Text selectable style={styles.subtitle}>{mode.invoice.text}</Text>
           </Panel>
@@ -284,9 +302,29 @@ export default function InvoicesScreen() {
         </>
       )}
 
+      {mode.kind === "editInvoice" && (
+        <>
+          <PageHeader title="Editar factura" detail={`Plantilla: ${mode.invoice.templateName}`} />
+          <Panel title="Datos de la factura">
+            <Field label="Nombre de la factura" value={invoiceName} onChangeText={setInvoiceName} editable={!busy} />
+            <Field label="Texto para enviar" multiline value={invoiceText} onChangeText={setInvoiceText}
+              style={[styles.input, { minHeight: 180, textAlignVertical: "top" }]} editable={!busy} />
+          </Panel>
+          <Button title="Guardar cambios" disabled={busy} onPress={() => perform(async () => {
+            const name = invoiceName.trim();
+            const text = invoiceText.trim();
+            if (!name || !text) throw new Error("Escribe el nombre y el texto de la factura.");
+            const invoice = { ...mode.invoice, name, text };
+            await repo.updateInvoice(invoice);
+            setInvoices((items) => items.map((item) => item.id === invoice.id ? invoice : item));
+            viewInvoice(invoice);
+          })} />
+        </>
+      )}
+
       {mode.kind !== "list" && (
         <Button title={mode.kind === "invoice" ? "Volver al historial" : "Volver a Facturas"}
-          secondary disabled={busy} onPress={() => setMode({ kind: "list" })} />
+          secondary disabled={busy} onPress={() => mode.kind === "editInvoice" ? viewInvoice(mode.invoice) : setMode({ kind: "list" })} />
       )}
     </Screen>
   );

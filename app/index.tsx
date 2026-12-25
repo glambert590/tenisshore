@@ -20,6 +20,7 @@ import { router, useFocusEffect } from "expo-router";
 import { useCatalog } from "../src/data/context";
 import type { Product } from "../src/domain/types";
 import { filterProducts, productKey } from "../src/domain/catalog";
+import { BrandMark } from "../src/components/BrandMark";
 import { CatalogCard } from "../src/components/CatalogCard";
 import { Button, PageHeader, Screen, useUi, reportError } from "../src/components/ui";
 
@@ -131,7 +132,7 @@ export default function CatalogScreen() {
           onPress={() => setMenu(true)} style={home.menuButton}>
           <Text style={home.menuIcon}>☰</Text>
         </Pressable>
-        <Text accessibilityRole="header" style={home.wordmark}>Tenisshore</Text>
+        <BrandMark />
       </SafeAreaView>
       <Modal visible={menu} transparent animationType="none"
         onRequestClose={() => setMenu(false)}>
@@ -143,7 +144,7 @@ export default function CatalogScreen() {
           }] }]}>
             <SafeAreaView style={home.drawerContents} accessibilityViewIsModal>
               <View style={home.drawerHeader}>
-                <Text style={home.title}>Tenisshore</Text>
+                <BrandMark />
                 <Pressable accessibilityRole="button" accessibilityLabel="Cerrar menú lateral"
                   onPress={() => setMenu(false)} style={home.menuButton}>
                   <Text style={home.menuIcon}>×</Text>
@@ -354,8 +355,6 @@ const makeHome = (colors: PaletteColors) => StyleSheet.create({
   list: { padding: 18, gap: 12, paddingBottom: 96 },
   header: { gap: 12, paddingBottom: 6 },
   toolbar: { flexDirection: "row", alignItems: "center", paddingHorizontal: 18, paddingBottom: 8, gap: 9 },
-  wordmark: { fontSize: 31, fontWeight: "900", letterSpacing: -1.25, color: colors.ink },
-  title: { fontSize: 25, fontWeight: "700", color: colors.ink },
   menuButton: { width: 48, height: 48, backgroundColor: colors.tint, borderRadius: 15, alignItems: "center", justifyContent: "center" },
   menuIcon: { fontSize: 25, color: colors.ink },
   overlay: { flex: 1, backgroundColor: "#14203177" },
