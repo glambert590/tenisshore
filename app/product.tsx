@@ -1,14 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as Clipboard from "expo-clipboard";
-import { Alert, Switch, Text, View } from "react-native";
+import { Alert, Image, Switch, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { shareProductPhotos } from "../src/services/share";
 import { useCatalog } from "../src/data/context";
 import { blankProduct, normalizeCode, parsePrice, productKey } from "../src/domain/catalog";
 import type { Product } from "../src/domain/types";
+import { ImageCropper } from "../src/components/ImageCropper";
 import { ProductGallery } from "../src/components/ProductGallery";
 import { chooseGalleryPhotos, withGalleryPhotos } from "../src/services/gallery";
-import { photoUri } from "../src/services/files";
+import { photoUri, removeFile } from "../src/services/files";
 import {
   Button,
   PageHeader,
@@ -36,6 +37,15 @@ export default function ProductScreen() {
     [loaded, setLoaded] = useState(!existingCode);
   const [pendingPhotos, setPendingPhotos] = useState<string[]>([]);
   const [removedPhotos, setRemovedPhotos] = useState<string[]>([]);
+  const [previews, setPreviews] = useState(new Map<string, string>());
+  const [crop, setCrop] = useState<{ key: string; uri: string; width: number; height: number } | null>(null);
+  const temporaryCrops = useRef(new Set<string>());
+  useEffect(() => {
+    const files = temporaryCrops.current;
+    return () => {
+      for (const uri of files) void removeFile(uri).catch(() => undefined);
+    };
+  }, []);
   useEffect(() => {
     if (existingCode)
       repo
@@ -69,10 +79,24 @@ export default function ProductScreen() {
       setBusy(false);
     }
   }
+  async function openCrop(key: string) {
+    setBusy(true);
+    try {
+      const current = previews.get(key);
+      // A newly selected photo can still have a gallery content URI.
+      const uri = current ?? key;
+      const { width, height } = await Image.getSize(uri);
+      setCrop({ key, uri, width, height });
+    } catch (error) {
+      reportError(error);
+    } finally {
+      setBusy(false);
+    }
+  }
   function photoOptions(uri: string) {
     const pending = pendingPhotos.includes(uri);
     Alert.alert("Foto del producto", undefined, [
-      ...(pending ? [] : [{ text: "Compartir", onPress: () => void sharePhotos([uri]) }]),
+      ...(pending || previews.has(uri) ? [] : [{ text: "Compartir", onPress: () => void sharePhotos([uri]) }]),
       { text: "Quitar foto", style: "destructive", onPress: () => {
         if (pending) setPendingPhotos((photos) => photos.filter((photo) => photo !== uri));
         else setRemovedPhotos((photos) => [...photos, uri]);
@@ -135,19 +159,21 @@ export default function ProductScreen() {
       const changed =
         known !== original?.availabilityKnown ||
         parsedSizes.join(",") !== (original?.availableSizes ?? []).join(",");
-      await withGalleryPhotos(pendingPhotos, async (additional) => {
-        const existing = original ?? blankProduct(key);
-        const kept = (existing.extraPhotoPaths ?? []).filter(
-          (path) => !removedPhotos.includes(photoUri(path)!),
-        );
-        const extraPhotoPaths = [...kept, ...additional];
-        const previousMain = existing.photoPath && !removedPhotos.includes(photoUri(existing.photoPath)!)
-          ? existing.photoPath : null;
-        const photoPath = previousMain ?? extraPhotoPaths.shift() ?? null;
+      const existing = original ?? blankProduct(key);
+      const kept = [existing.photoPath, ...(existing.extraPhotoPaths ?? [])]
+        .filter((path): path is string => path !== null && !removedPhotos.includes(photoUri(path)!));
+      const editedPaths = kept.filter((path) => previews.has(photoUri(path)!));
+      const newUris = [...editedPaths.map((path) => previews.get(photoUri(path)!)!), ...pendingPhotos];
+      await withGalleryPhotos(newUris, async (files) => {
+        const replacements = new Map(editedPaths.map((path, index) => [path, files[index]]));
+        const [photoPath = null, ...extraPhotoPaths] = [
+          ...kept.map((path) => replacements.get(path) ?? path),
+          ...files.slice(editedPaths.length),
+        ];
         await repo.save({
           ...existing,
           photoPath,
-          thumbnailPath: previousMain ? existing.thumbnailPath : null,
+          thumbnailPath: photoPath === existing.photoPath ? existing.thumbnailPath : null,
           extraPhotoPaths,
           code: key,
           verified: true,
@@ -218,13 +244,25 @@ export default function ProductScreen() {
       <Panel title="Galería">
         <ProductGallery title="Fotos del producto"
           uris={[...savedPhotos, ...pendingPhotos]}
-          onPhotoOptions={photoOptions} shareDisabled={busy} />
+          previews={previews} onPhotoOptions={photoOptions} shareDisabled={busy}
+          onCrop={openCrop} canCrop={(uri) => !pendingPhotos.includes(uri)} />
+        {crop && (
+          <ImageCropper uri={crop.uri} width={crop.width} height={crop.height}
+            onCancel={() => setCrop(null)}
+            onApply={async (uri) => {
+              temporaryCrops.current.add(uri);
+              setPreviews((current) => new Map(current).set(crop.key, uri));
+              setCrop(null);
+            }} />
+        )}
         {savedPhotos.length > 1 && (
           <Button title={`Compartir todas las fotos (${savedPhotos.length})`}
-            onPress={() => sharePhotos([...new Set(savedPhotos)])} disabled={busy || pendingPhotos.length > 0} />
+            onPress={() => sharePhotos([...new Set(savedPhotos)])} disabled={busy || pendingPhotos.length > 0 || previews.size > 0} />
         )}
-        {pendingPhotos.length > 0 && savedPhotos.length + pendingPhotos.length > 1 && (
-          <Text style={styles.note}>Guarda el producto para compartir todas sus fotos.</Text>
+        {(previews.size > 0 || (pendingPhotos.length > 0 && savedPhotos.length + pendingPhotos.length > 1)) && (
+          <Text style={styles.note}>{previews.size > 0
+            ? "Guarda el producto para aplicar el recorte."
+            : "Guarda el producto para compartir todas sus fotos."}</Text>
         )}
         <Button title="Añadir fotos" secondary onPress={addPhotos}
           disabled={busy || !loaded} />
