@@ -1,11 +1,11 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, TextInput, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import { uuid } from "expo-modules-core";
 import { Button, Field, PageHeader, Panel, Screen, reportError, useUi } from "../src/components/ui";
 import { useCatalog } from "../src/data/context";
-import { invoiceFields, renderInvoice, type Invoice, type InvoiceTemplate } from "../src/domain/invoices";
+import { invoiceFields, invoiceTextParts, renderInvoice, type Invoice, type InvoiceTemplate } from "../src/domain/invoices";
 import { shareInvoiceText } from "../src/services/share";
 
 const starter = "Fecha: {Fecha}\nCliente: {Nombre}\nTeléfono: {Teléfono}\nProducto: {Producto}\nPrecio: {Precio}\nTotal: {Precio total}";
@@ -30,7 +30,7 @@ export default function InvoicesScreen() {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const locked = useRef(false);
-  const selection = useRef<{ start: number; end: number } | null>(null);
+  const selection = useRef<{ line: number; part: number; start: number; end: number } | null>(null);
   const template = "template" in mode ? mode.template : undefined;
   const fields = useMemo(() => invoiceFields(template?.body ?? ""), [template?.body]);
   const preview = template && fields.every((field) => values.get(field)?.trim())
@@ -72,18 +72,33 @@ export default function InvoicesScreen() {
       : current);
   }
 
-  function insertField(name: string) {
+  function editLine(index: number, change: (line: string) => string) {
     if (!template) return;
+    const lines = template.body.split("\n");
+    lines[index] = change(lines[index] ?? "");
+    changeTemplate({ body: lines.join("\n") });
+  }
+
+  function insertField(name: string) {
+    if (!template) return false;
     const field = name.trim();
     if (!field || !/^[\p{L}\p{N}][\p{L}\p{N}_ -]*$/u.test(field)) {
       reportError(new Error("Usa letras, números, espacios, guiones o guiones bajos para el nombre del campo."));
-      return;
+      return false;
     }
-    const { body } = template;
-    const { start, end } = selection.current ?? { start: body.length, end: body.length };
-    const token = `{${field}}`;
-    changeTemplate({ body: body.slice(0, start) + token + body.slice(end) });
-    selection.current = { start: start + token.length, end: start + token.length };
+    const cursor = selection.current;
+    const line = cursor ? template.body.split("\n")[cursor.line] : undefined;
+    const part = line !== undefined && cursor ? invoiceTextParts(line)[cursor.part] : undefined;
+    if (cursor && part?.kind === "text") {
+      const start = part.start + Math.min(part.value.length, cursor.start);
+      const end = part.start + Math.min(part.value.length, cursor.end);
+      editLine(cursor.line, (text) => text.slice(0, start) + `{${field}}` + text.slice(end));
+      selection.current = { line: cursor.line, part: cursor.part + 2, start: 0, end: 0 };
+    } else {
+      const body = template.body.trimEnd();
+      changeTemplate({ body: [body, `${field}: {${field}}`].filter(Boolean).join("\n") });
+    }
+    return true;
   }
 
   function compose(chosen: InvoiceTemplate) {
@@ -162,12 +177,46 @@ export default function InvoicesScreen() {
               onChangeText={(business) => changeTemplate({ business })} />
           </Panel>
           <Panel title="Texto de la factura">
-            <Field label="Texto fijo y campos" multiline value={mode.template.body}
-              style={[styles.input, { minHeight: 180, textAlignVertical: "top" }]}
-              onChangeText={(body) => changeTemplate({ body })}
-              onSelectionChange={({ nativeEvent }) => { selection.current = nativeEvent.selection; }}
-              editable={!busy} />
-            <Text style={styles.note}>Toca un campo para insertarlo donde está el cursor.</Text>
+            {mode.template.body.split("\n").map((line, lineIndex) => (
+              <View key={lineIndex} className="min-h-12 flex-row flex-wrap items-center gap-1 rounded-xl border px-2 py-1"
+                style={{ borderColor: colors.border, backgroundColor: colors.bg }}>
+                {invoiceTextParts(line).map((part, partIndex) => part.kind === "field" ? (
+                  <Pressable key={partIndex} accessibilityRole="button" disabled={busy}
+                    accessibilityLabel={`Quitar campo ${part.value} de la línea ${lineIndex + 1}`}
+                    onPress={() => {
+                      selection.current = null;
+                      editLine(lineIndex, (text) => text.slice(0, part.start) + text.slice(part.end));
+                    }}
+                    className="min-h-11 flex-row items-center gap-2 rounded-xl px-3"
+                    style={{ backgroundColor: colors.tint }}>
+                    <Text className="font-bold" style={{ color: colors.accent }}>{part.value.replaceAll("_", " ")}</Text>
+                    <Text style={{ color: colors.accent }}>×</Text>
+                  </Pressable>
+                ) : (
+                  <TextInput key={partIndex}
+                    accessibilityLabel={`Texto fijo, línea ${lineIndex + 1}, parte ${Math.floor(partIndex / 2) + 1}`}
+                    value={part.value} editable={!busy} multiline autoCorrect={false}
+                    className="min-h-11 flex-shrink px-1 text-base"
+                    style={{ color: colors.ink, width: Math.min(240, Math.max(38, (part.value.length + 1) * 9)) }}
+                    onFocus={() => {
+                      selection.current = { line: lineIndex, part: partIndex, start: part.value.length, end: part.value.length };
+                    }}
+                    onSelectionChange={({ nativeEvent }) => {
+                      if (selection.current?.line === lineIndex && selection.current.part === partIndex) {
+                        selection.current = { line: lineIndex, part: partIndex, ...nativeEvent.selection };
+                      }
+                    }}
+                    onChangeText={(value) => editLine(lineIndex, (text) =>
+                      text.slice(0, part.start) + value + text.slice(part.end))}
+                  />
+                ))}
+              </View>
+            ))}
+            <Button title="Añadir línea de texto" secondary disabled={busy} onPress={() => {
+              selection.current = null;
+              changeTemplate({ body: mode.template.body + "\n" });
+            }} />
+            <Text style={styles.note}>Toca el texto para editarlo. Puedes insertar campos con los botones de abajo o quitar uno con ×.</Text>
             <View style={styles.row}>
               {commonFields.map((name) => (
                 <Button key={name} title={`+ ${name}`} secondary disabled={busy} onPress={() => insertField(name)} />
@@ -175,7 +224,7 @@ export default function InvoicesScreen() {
             </View>
             <Field label="Nombre de un campo personalizado" value={custom} onChangeText={setCustom} editable={!busy} />
             <Button title="Insertar campo personalizado" secondary disabled={busy || !custom.trim()}
-              onPress={() => { insertField(custom); setCustom(""); }} />
+              onPress={() => { if (insertField(custom)) setCustom(""); }} />
           </Panel>
           <Button title="Guardar plantilla" disabled={busy} onPress={() => perform(async () => {
             const item = {
