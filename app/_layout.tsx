@@ -1,4 +1,5 @@
 import "../global.css";
+import { BrandMark } from "../src/components/BrandMark";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { CatalogProvider } from "../src/data/context";
@@ -16,6 +17,7 @@ function Navigation() {
       <Stack
         screenOptions={{
           animation: "slide_from_right",
+          headerTitle: BrandMark,
           headerTintColor: colors.ink,
           headerStyle: { backgroundColor: colors.bg },
           contentStyle: { backgroundColor: colors.bg },

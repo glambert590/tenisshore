@@ -265,6 +265,12 @@ export class CatalogRepository {
       [invoice.id, invoice.createdAt, JSON.stringify(invoice)],
     ));
   }
+  updateInvoice(invoice: Invoice): Promise<void> {
+    return this.exclusive(() => this.db.run(
+      "UPDATE invoices SET payload = ? WHERE id = ?",
+      [JSON.stringify(invoice), invoice.id],
+    ));
+  }
   restore(manifest: unknown): Promise<void> {
     return this.exclusive(async () => {
       const validated = validateBackup(manifest);
