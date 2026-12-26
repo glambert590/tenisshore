@@ -31,3 +31,32 @@ test("OCR bounds keep the crop above the details and skip photos with two fichas
   assert.equal(cardFooterLimit(ocr), 991 / 1280);
   assert.equal(cardFooterLimit({ ...ocr, tokens: [size, { ...size, x: 550 }] }), undefined);
 });
+
+test("detects a light panel under an already light photo", () => {
+  const palePhoto = 0xe2e0df;
+  const sample = makeSample((_, y) => y >= 99 ? paper : palePhoto);
+  assert.equal(findCardPhotoBottom(sample, 0.74), 99 / height);
+});
+
+test("uses a texture change when the panel and photo have similar tones", () => {
+  const sample = makeSample((x, y) => y >= 99 ? 0xeeeeee : x % 2 ? 0xffffff : 0xdddddd);
+  assert.equal(findCardPhotoBottom(sample, 0.74), 99 / height);
+});
+
+test("keeps a photo when a subtle transition occupies only a few columns or the background fades gradually", () => {
+  const partial = makeSample((x, y) => x < 30 && y >= 99 ? paper : 0xe2e0df);
+  const gradient = makeSample((_, y) => {
+    const tone = Math.min(248, 183 + Math.floor(y / 2));
+    return tone * 0x010101;
+  });
+  assert.equal(findCardPhotoBottom(partial, 0.74), undefined);
+  assert.equal(findCardPhotoBottom(gradient, 0.74), undefined);
+});
+
+test("the code header and nearby price constrain the search above all specifications", () => {
+  const size = { text: "TALLA", x: 125, y: 1045, height: 36, width: 100 };
+  const label = { text: "NB 14", x: 125, y: 958, height: 25, width: 110 };
+  const price = { text: "33USD", x: 700, y: 964, height: 50, width: 115 };
+  const ocr = { width: 960, height: 1280, elapsedMs: 1, tokens: [size, label, price] };
+  assert.equal(cardFooterLimit(ocr), 940 / 1280);
+});

@@ -51,5 +51,5 @@ export function readCardLabel(ocr: OcrResult, labels: readonly CardLabel[]) {
   if (!match) return;
   const key = labelKey(match[1]);
   if (["CODIGO", "TALLA", "TALLAS", "PRECIO", "TIENDA", "USD", "CM"].includes(key)) return;
-  return { code: match[2], brand: labels.find((entry) => labelKey(entry.label) === key)?.brand };
+  return { code: match[2], y: nearest.y, brand: labels.find((entry) => labelKey(entry.label) === key)?.brand };
 }
