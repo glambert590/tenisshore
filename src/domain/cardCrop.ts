@@ -1,4 +1,4 @@
-import { cardSizeHeadings } from "./cardLabels.ts";
+import { cardSizeHeadings, defaultCardLabels, hasMultipleCardHeadings, readCardLabel } from "./cardLabels.ts";
 import type { OcrResult } from "./types.ts";
 
 export interface ImageSample {
@@ -8,14 +8,24 @@ export interface ImageSample {
 }
 
 export function cardFooterLimit(ocr: OcrResult): number | undefined {
-  const [heading, second] = cardSizeHeadings(ocr);
-  if (!heading || second || ocr.height <= 0) return;
-  const limit = (heading.y - heading.height * 1.5) / ocr.height;
+  const [heading] = cardSizeHeadings(ocr);
+  if (!heading || ocr.height <= 0 || hasMultipleCardHeadings(ocr)) return;
+  const unit = Math.max(heading.height, 2);
+  const label = readCardLabel(ocr, defaultCardLabels);
+  const nearbyDetails = ocr.tokens.filter((token) =>
+    token.y >= heading.y - unit * 4 && token.y < heading.y &&
+    (/^c[oó]digo\b/i.test(token.text.trim()) && Math.abs(token.x - heading.x) <= unit ||
+      /^(?:\$\s*\d|\d+(?:[.,]\d+)?\s*USD\b|USD$)/i.test(token.text.trim()) && token.x > heading.x + heading.width),
+  );
+  const safeBottom = Math.min(heading.y - unit * 1.5, (label?.y ?? Infinity) - unit * 0.5,
+    ...nearbyDetails.map((token) => token.y - unit * 0.5));
+  const limit = safeBottom / ocr.height;
   if (limit >= 0.55 && limit <= 0.96) return limit;
 }
 
 export function findCardPhotoBottom(sample: ImageSample, footerLimit: number): number | undefined {
   const { width, height, pixels } = sample;
+  if (!Number.isFinite(footerLimit) || footerLimit < 0.55 || footerLimit > 0.96) return;
   if (width < 16 || height < 40 || pixels.length !== width * height) return;
   const left = Math.floor(width * 0.075);
   const right = width - left;
@@ -41,4 +51,58 @@ export function findCardPhotoBottom(sample: ImageSample, footerLimit: number): n
       return y / height;
     }
   }
+  return findSubtlePanelEdge(sample, start, end, left, right);
+}
+
+function findSubtlePanelEdge(
+  { width, height, pixels }: ImageSample,
+  start: number,
+  end: number,
+  left: number,
+  right: number,
+): number | undefined {
+  // Compare the same columns across each row, in small sections so local
+  // details like a shoelace or label cannot define an edge by themselves.
+  const tracks = 8;
+  const cells = Array.from({ length: height }, (_, y) =>
+    Array.from({ length: tracks }, (_, track) => {
+      const from = left + Math.floor((right - left) * track / tracks);
+      const to = left + Math.floor((right - left) * (track + 1) / tracks);
+      const rgb = [0, 0, 0];
+      let texture = 0;
+      let previous = pixels[y * width + from];
+      for (let x = from; x < to; x++) {
+        const color = pixels[y * width + x];
+        for (const [channel, shift] of [16, 8, 0].entries()) {
+          const current = (color >>> shift) & 255;
+          rgb[channel] += current;
+          texture += Math.abs(current - ((previous >>> shift) & 255));
+        }
+        previous = color;
+      }
+      return { rgb: rgb.map((value) => value / (to - from)), texture: texture / (3 * Math.max(1, to - from - 1)) };
+    }),
+  );
+  const reference = cells[end - 1];
+  const distance = (a: number[], b: number[]) =>
+    Math.sqrt(a.reduce((sum, value, i) => sum + (value - b[i]) ** 2, 0) / 3);
+  let bandStart = end;
+  for (let y = end - 1; y >= start; y--) {
+    const matches = cells[y].filter((cell, i) => cell.texture <= Math.max(9, reference[i].texture + 3)
+      && distance(cell.rgb, reference[i].rgb) <= 10).length;
+    if (matches < 7) break;
+    bandStart = y;
+  }
+  // The panel should remain consistent up to the OCR bounds.
+  if (end - bandStart < Math.max(7, Math.ceil(height * 0.045)) || bandStart <= start + 3) return;
+  const before = cells.slice(bandStart - 4, bandStart);
+  const after = cells[bandStart];
+  const sectionsWithEdge = after.filter((cell, i) =>
+    before.filter((row) => distance(row[i].rgb, cell.rgb) >= 11 || row[i].texture - cell.texture >= 8).length >= 3,
+  ).length;
+  const panelColors = after.map(({ rgb }) => rgb);
+  const uniformPanel = panelColors.every((rgb) =>
+    Math.min(...rgb) >= 185 && distance(rgb, panelColors[0]) <= 20,
+  );
+  if (sectionsWithEdge >= 6 && uniformPanel) return bandStart / height;
 }
