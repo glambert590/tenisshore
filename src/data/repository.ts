@@ -12,6 +12,8 @@ import {
 } from "../domain/catalog.ts";
 import type {
   AvailabilityRow,
+  CompleteCard,
+  SavedPhoto,
   ImportDraft,
   Product,
   ProductPatch,
@@ -173,6 +175,30 @@ export class CatalogRepository {
         await this.transaction(() => this.put(next));
       }
       return true;
+    });
+  }
+  saveCompleteCard(card: CompleteCard, preparePhoto: () => Promise<SavedPhoto>): Promise<"created" | "updated"> {
+    return this.exclusive(async () => {
+      const code = normalizeCode(card.code);
+      const brand = card.brand.trim();
+      if (!brand || !card.availableSizes.length) throw new Error("La ficha automática necesita marca y tallas.");
+      const [row] = await this.db.all<{ payload: string }>(
+        "SELECT payload FROM products WHERE code = ?", [productKey(code, brand)],
+      );
+      const existing = row ? JSON.parse(row.payload) as Product : undefined;
+      const product: Product = {
+        ...(existing ?? blankProduct(code)),
+        ...card,
+        code,
+        brand: existing?.brand ?? brand,
+        availabilityKnown: true,
+        verified: true,
+        updatedAt: new Date().toISOString(),
+      };
+      validateProduct(product);
+      if (!product.photoPath) Object.assign(product, await preparePhoto());
+      await this.transaction(() => this.put(product));
+      return existing ? "updated" : "created";
     });
   }
   applyImport(
