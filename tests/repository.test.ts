@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { CatalogRepository } from "../src/data/repository.ts";
+import { applyPendingCards } from "../src/domain/pendingCards.ts";
+import type { ImportDraft } from "../src/domain/types.ts";
 import { blankProduct } from "../src/domain/catalog.ts";
 import type { SqlDatabase, SqlValue } from "../src/data/repository.ts";
 
@@ -255,4 +257,49 @@ test("an edited invoice remains a single record with the original creation date 
   assert.deepEqual(await repo.listInvoices(), [
     { ...original, name: "Pedido de Ana", text: "Total: $34" },
   ]);
+});
+
+test("startup applies complete pending cards once and retains multi-product, conflicting, incomplete and failed drafts", async () => {
+  const repo = setup();
+  await repo.init();
+  const heading = { text: "TALLA", x: 125, y: 1045, height: 36, width: 110 };
+  const first: ImportDraft = {
+    id: "complete", kind: "card", imageUri: "file:///imports/complete.jpg",
+    ocr: { width: 960, height: 1280, elapsedMs: 1, tokens: [heading] },
+    columns: [], rows: [], cells: [], reviewed: false,
+    patch: { code: "14", brand: "New Balance", priceCents: 3300, availableSizes: [39, 40] },
+  };
+  const multi = { ...first, id: "multi", reviewed: true,
+    ocr: { ...first.ocr, tokens: [heading, { ...heading, x: 540 }] } };
+  const manualPhoto = { ...first, id: "manual", sizeText: "36-37.5", priceText: "25",
+    patch: { ...first.patch, code: "13", photoPath: "photos/manual.jpg", extraPhotoPaths: ["photos/side.jpg"] } };
+  const failed = { ...first, id: "failed", patch: { ...first.patch, code: "15" } };
+  const incomplete = { ...first, id: "incomplete", patch: { ...first.patch, code: "16", brand: undefined } };
+  const conflict = { ...first, id: "conflict", patch: { ...first.patch, code: "17" } };
+  const conflict2 = { ...conflict, id: "conflict2", priceText: "40" };
+  const table = { ...first, id: "table", kind: "table" as const };
+  for (const draft of [first, multi, manualPhoto, failed, incomplete, conflict, conflict2, table]) {
+    await repo.saveDraft(draft);
+  }
+  const crops: string[] = [];
+  const save: Parameters<typeof applyPendingCards>[1] = async (card, draft) => {
+    await repo.saveCompleteCard(card, async () => {
+      if (draft.id === "failed") throw new Error("Image missing");
+      crops.push(draft.imageUri);
+      return { photoPath: "photos/automatic.jpg", thumbnailPath: "photos/automatic-thumb.jpg" };
+    }, draft);
+  };
+  const result = await applyPendingCards(await repo.listDrafts(), save, () => {});
+  assert.deepEqual(result, { applied: 2, failed: 1 });
+  assert.deepEqual(crops, [first.imageUri]);
+  assert.deepEqual((await repo.listDrafts()).map((draft) => draft.id),
+    ["conflict", "conflict2", "failed", "incomplete", "multi", "table"]);
+  const [manual, auto] = await repo.list();
+  assert.equal(auto.photoPath, "photos/automatic.jpg");
+  assert.equal(manual.photoPath, "photos/manual.jpg");
+  assert.equal(manual.priceCents, 2500);
+  assert.deepEqual(manual.extraPhotoPaths, ["photos/side.jpg"]);
+  assert.deepEqual(manual.availableSizes, [36, 37, 37.5]);
+  assert.deepEqual(await applyPendingCards(await repo.listDrafts(), save, () => {}), { applied: 0, failed: 1 });
+  assert.equal((await repo.list()).length, 2);
 });

@@ -177,7 +177,11 @@ export class CatalogRepository {
       return true;
     });
   }
-  saveCompleteCard(card: CompleteCard, preparePhoto: () => Promise<SavedPhoto>): Promise<"created" | "updated"> {
+  saveCompleteCard(
+    card: CompleteCard,
+    preparePhoto: () => Promise<SavedPhoto>,
+    draft?: ImportDraft,
+  ): Promise<"created" | "updated"> {
     return this.exclusive(async () => {
       const code = normalizeCode(card.code);
       const brand = card.brand.trim();
@@ -195,9 +199,23 @@ export class CatalogRepository {
         verified: true,
         updatedAt: new Date().toISOString(),
       };
+      if (draft?.patch.extraPhotoPaths?.length) {
+        product.extraPhotoPaths = [...new Set([...(product.extraPhotoPaths ?? []), ...draft.patch.extraPhotoPaths])];
+      }
+      if (!product.photoPath && draft?.patch.photoPath) {
+        product.photoPath = draft.patch.photoPath;
+        product.thumbnailPath = draft.patch.thumbnailPath ?? null;
+      }
       validateProduct(product);
       if (!product.photoPath) Object.assign(product, await preparePhoto());
-      await this.transaction(() => this.put(product));
+      await this.transaction(async () => {
+        if (draft) {
+          const [stored] = await this.db.all<{ payload: string }>("SELECT payload FROM drafts WHERE id = ?", [draft.id]);
+          if (stored?.payload !== JSON.stringify(draft)) throw new Error("La ficha pendiente cambió durante la importación.");
+        }
+        await this.put(product);
+        if (draft) await this.db.run("DELETE FROM drafts WHERE id = ?", [draft.id]);
+      });
       return existing ? "updated" : "created";
     });
   }
