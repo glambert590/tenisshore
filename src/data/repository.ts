@@ -12,6 +12,8 @@ import {
 } from "../domain/catalog.ts";
 import type {
   AvailabilityRow,
+  CompleteCard,
+  SavedPhoto,
   ImportDraft,
   Product,
   ProductPatch,
@@ -173,6 +175,48 @@ export class CatalogRepository {
         await this.transaction(() => this.put(next));
       }
       return true;
+    });
+  }
+  saveCompleteCard(
+    card: CompleteCard,
+    preparePhoto: () => Promise<SavedPhoto>,
+    draft?: ImportDraft,
+  ): Promise<"created" | "updated"> {
+    return this.exclusive(async () => {
+      const code = normalizeCode(card.code);
+      const brand = card.brand.trim();
+      if (!brand || !card.availableSizes.length) throw new Error("La ficha automática necesita marca y tallas.");
+      const [row] = await this.db.all<{ payload: string }>(
+        "SELECT payload FROM products WHERE code = ?", [productKey(code, brand)],
+      );
+      const existing = row ? JSON.parse(row.payload) as Product : undefined;
+      const product: Product = {
+        ...(existing ?? blankProduct(code)),
+        ...card,
+        code,
+        brand: existing?.brand ?? brand,
+        availabilityKnown: true,
+        verified: true,
+        updatedAt: new Date().toISOString(),
+      };
+      if (draft?.patch.extraPhotoPaths?.length) {
+        product.extraPhotoPaths = [...new Set([...(product.extraPhotoPaths ?? []), ...draft.patch.extraPhotoPaths])];
+      }
+      if (!product.photoPath && draft?.patch.photoPath) {
+        product.photoPath = draft.patch.photoPath;
+        product.thumbnailPath = draft.patch.thumbnailPath ?? null;
+      }
+      validateProduct(product);
+      if (!product.photoPath) Object.assign(product, await preparePhoto());
+      await this.transaction(async () => {
+        if (draft) {
+          const [stored] = await this.db.all<{ payload: string }>("SELECT payload FROM drafts WHERE id = ?", [draft.id]);
+          if (stored?.payload !== JSON.stringify(draft)) throw new Error("La ficha pendiente cambió durante la importación.");
+        }
+        await this.put(product);
+        if (draft) await this.db.run("DELETE FROM drafts WHERE id = ?", [draft.id]);
+      });
+      return existing ? "updated" : "created";
     });
   }
   applyImport(

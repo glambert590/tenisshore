@@ -31,40 +31,56 @@ export async function keepImage(
     { compress: 0.95, format: SaveFormat.JPEG },
   );
   const dest = `${rootUri}imports/${uuid.v4()}.jpg`;
-  await FS.copyAsync({ from: result.uri, to: dest });
-  return dest;
+  try {
+    await FS.copyAsync({ from: result.uri, to: dest });
+    return dest;
+  } finally {
+    if (result.uri !== uri) await removeFile(result.uri).catch(() => undefined);
+  }
 }
 export async function savePhoto(
   uri: string,
+  photoBottom?: number,
 ): Promise<{ photoPath: string; thumbnailPath: string }> {
   await ensureFolders();
-  const source = await manipulateAsync(uri, [], {
-    compress: 0.9,
-    format: SaveFormat.JPEG,
-  });
-  const main = await manipulateAsync(
-    source.uri,
-    [
-      {
-        resize:
-          source.width >= source.height
+  const id = uuid.v4();
+  const photoPath = `photos/${id}.jpg`;
+  const thumbnailPath = `photos/${id}-thumb.jpg`;
+  const temporary: string[] = [];
+  try {
+    const source = await manipulateAsync(uri, [], { compress: 0.9, format: SaveFormat.JPEG });
+    temporary.push(source.uri);
+    const height = photoBottom === undefined ? source.height : Math.max(1, Math.floor(source.height * photoBottom));
+    const main = await manipulateAsync(
+      source.uri,
+      [
+        ...(height < source.height
+          ? [{ crop: { originX: 0, originY: 0, width: source.width, height } }]
+          : []),
+        {
+          resize: source.width >= height
             ? { width: Math.min(1400, source.width) }
-            : { height: Math.min(1400, source.height) },
-      },
-    ],
-    { compress: 0.88, format: SaveFormat.JPEG },
-  );
-  const thumb = await manipulateAsync(
-    main.uri,
-    [{ resize: { width: Math.min(320, main.width) } }],
-    { compress: 0.8, format: SaveFormat.JPEG },
-  );
-  const id = uuid.v4(),
-    photoPath = `photos/${id}.jpg`,
-    thumbnailPath = `photos/${id}-thumb.jpg`;
-  await FS.copyAsync({ from: main.uri, to: rootUri + photoPath });
-  await FS.copyAsync({ from: thumb.uri, to: rootUri + thumbnailPath });
-  return { photoPath, thumbnailPath };
+            : { height: Math.min(1400, height) },
+        },
+      ],
+      { compress: 0.88, format: SaveFormat.JPEG },
+    );
+    temporary.push(main.uri);
+    const thumb = await manipulateAsync(
+      main.uri,
+      [{ resize: { width: Math.min(320, main.width) } }],
+      { compress: 0.8, format: SaveFormat.JPEG },
+    );
+    temporary.push(thumb.uri);
+    await FS.copyAsync({ from: main.uri, to: rootUri + photoPath });
+    await FS.copyAsync({ from: thumb.uri, to: rootUri + thumbnailPath });
+    return { photoPath, thumbnailPath };
+  } catch (error) {
+    await Promise.allSettled([photoPath, thumbnailPath].map((path) => removeFile(rootUri + path)));
+    throw error;
+  } finally {
+    await Promise.allSettled(temporary.filter((file) => file !== uri).map(removeFile));
+  }
 }
 export async function saveCatalogPhoto(uri: string): Promise<string> {
   await ensureFolders();

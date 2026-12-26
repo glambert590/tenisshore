@@ -153,6 +153,11 @@ export function catalogPhotoBatches(products: Product[], includeAdditional: bool
   return batches;
 }
 
+export function cardPrices(text: string): number[] {
+  return [...text.matchAll(/(?:\$\s*(\d+(?:[.,]\d{1,2})?)(?![\d.,])|(?<![\w.,-])(\d+(?:[.,]\d{1,2})?)\s*USD\b)/gi)]
+    .map((match) => parsePrice(match[1] ?? match[2]));
+}
+
 export function parseCard(text: string): {
   code: string | null;
   priceCents: number | null;

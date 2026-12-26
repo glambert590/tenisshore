@@ -7,13 +7,16 @@ import {
 } from "react";
 import * as SQLite from "expo-sqlite";
 import { CatalogRepository } from "./repository";
-import { ensureFolders } from "../services/files";
-import { ActivityIndicator, Text, View } from "react-native";
+import { ensureFolders, removeFile } from "../services/files";
+import { saveImportedCard } from "../services/cardPhotos";
+import { applyPendingCards } from "../domain/pendingCards";
+import { ActivityIndicator, Alert, Text, View } from "react-native";
 
 const Context = createContext<CatalogRepository | null>(null);
 export function CatalogProvider({ children }: { children: ReactNode }) {
   const [repo, setRepo] = useState<CatalogRepository | null>(null);
   const [error, setError] = useState("");
+  const [progress, setProgress] = useState("");
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -27,7 +30,27 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
         all: (sql, params = []) => db.getAllAsync(sql, params),
       });
       await repository.init();
-      if (mounted) setRepo(repository);
+      if (!mounted) return;
+      const drafts = await repository.listDrafts();
+      if (!mounted) return;
+      const { applied, failed } = await applyPendingCards(
+        drafts,
+        async (card, draft) => {
+          if (!mounted) throw new Error("El catálogo se cerró.");
+          await saveImportedCard(repository, card, draft.imageUri, draft.ocr, draft);
+          await removeFile(draft.imageUri).catch(() => undefined);
+        },
+        (done, total) => { if (mounted) setProgress(`Aplicando fichas pendientes: ${done} de ${total}`); },
+      );
+      if (mounted) {
+        setRepo(repository);
+        if (applied || failed) {
+          Alert.alert("Fichas pendientes", [
+            applied ? `Aplicadas automáticamente: ${applied}.` : "",
+            failed ? `Siguen pendientes por un error al guardar: ${failed}.` : "",
+          ].filter(Boolean).join("\n"));
+        }
+      }
     })().catch((e) => {
       if (mounted) setError(e instanceof Error ? e.message : String(e));
     });
@@ -51,6 +74,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
           size="large"
           accessibilityLabel="Abriendo catálogo"
         />
+        {progress ? <Text accessibilityLiveRegion="polite" style={{ textAlign: "center", marginTop: 12 }}>{progress}</Text> : null}
       </View>
     );
   return <Context.Provider value={repo}>{children}</Context.Provider>;

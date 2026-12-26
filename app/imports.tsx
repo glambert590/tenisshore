@@ -6,6 +6,8 @@ import { uuid } from "expo-modules-core";
 import { nativeApi } from "../modules/tenisshore-native";
 import { useCatalog } from "../src/data/context";
 import type { ImportDraft, ProductPatch } from "../src/domain/types";
+import { saveCardPhoto, saveImportedCard } from "../src/services/cardPhotos";
+import { hasMultipleCardHeadings } from "../src/domain/cardLabels";
 import { normalizeCode } from "../src/domain/catalog";
 import { pickAndImportImages } from "../src/domain/importBatch";
 import {
@@ -40,7 +42,6 @@ export default function ImportsScreen() {
     [progress, setProgress] = useState(""),
     [crop, setCrop] = useState(false);
   const [knownBrands, setKnownBrands] = useState<string[]>([]);
-  const [batchBrand, setBatchBrand] = useState("");
   const pendingCards = drafts.filter((draft) => draft.kind === "card");
   const active = drafts.find((d) => d.id === activeId);
   function update(draft: ImportDraft) {
@@ -52,7 +53,7 @@ export default function ImportsScreen() {
       setBusy(true);
       try {
         nativeApi(); // Fail before opening the picker if this is Expo Go.
-        const { errors, updated, notices } = await pickAndImportImages(kind, {
+        const { created, errors, imported, updated, notices } = await pickAndImportImages(kind, {
           pick: (options) => Picker.launchImageLibraryAsync(options),
           keepImage: (asset) => keepImage(asset.uri, asset.width, asset.height),
           recognize: (uri) => nativeApi().recognize(uri),
@@ -60,22 +61,24 @@ export default function ImportsScreen() {
           photoSignature: (uri) => nativeApi().photoSignature(uri),
           referenceUri: (product) => photoUri(product.thumbnailPath ?? product.photoPath),
           applyVerifiedStock: (code, price, sizes, brand) => repo.applyVerifiedCardStock(code, price, sizes, brand),
+          saveCompleteCard: (card, uri, ocr) => saveImportedCard(repo, card, uri, ocr),
           discardImage: removeFile,
           makeId: () => uuid.v4(),
           saveDraft: (draft) => repo.saveDraft(draft),
           onDraft: (draft) => {
             setDrafts((old) => [...old, draft]);
-            setActiveId(draft.id);
           },
           onProgress: (index, total) =>
             setProgress(`Leyendo imagen ${index} de ${total}…`),
-        }, batchBrand, kind === "card" ? await repo.listCardLabels() : undefined);
+        }, kind === "card" ? await repo.listCardLabels() : undefined);
         setCrop(false);
-        if (updated || notices.length || errors.length) {
+        if (created || updated || imported || notices.length || errors.length) {
           Alert.alert(
-            updated ? "Catálogo actualizado" : "Resultado de la importación",
+            created || updated ? "Catálogo actualizado" : "Resultado de la importación",
             [
-              updated ? `${updated} fichas actualizaron tallas o precio sin revisión.` : "",
+              created ? `Productos nuevos guardados automáticamente: ${created}.` : "",
+              updated ? `Productos actualizados automáticamente: ${updated}.` : "",
+              imported ? `Imágenes pendientes de revisión: ${imported}.` : "",
               ...notices,
               ...errors,
             ].filter(Boolean).join("\n"),
@@ -88,7 +91,7 @@ export default function ImportsScreen() {
         setProgress("");
       }
     },
-    [repo, batchBrand],
+    [repo],
   );
   useFocusEffect(
     useCallback(() => {
@@ -207,26 +210,19 @@ export default function ImportsScreen() {
       <PageHeader title="Fotos y pendientes"
         detail={drafts.length ? `${drafts.length} fichas y tablas pendientes de aplicar` : "Importa fichas y tablas para actualizar tu catálogo."} />
       <Panel title="Nueva importación">
-      <Field
-        label="Marca del lote de fotos (opcional)"
-        value={batchBrand}
-        onChangeText={setBatchBrand}
-        editable={!busy}
-        placeholder="Ej. New Balance"
-      />
-      <View style={styles.row}>
-        <Button
-          title="Añadir tablas"
-          onPress={() => add("table")}
-          disabled={busy}
-        />
-        <Button
-          title="Añadir fotos"
-          secondary
-          onPress={() => add("card")}
-          disabled={busy}
-        />
-      </View>
+        <View style={styles.row}>
+          <Button
+            title="Añadir tablas"
+            onPress={() => add("table")}
+            disabled={busy}
+          />
+          <Button
+            title="Añadir fotos"
+            secondary
+            onPress={() => add("card")}
+            disabled={busy}
+          />
+        </View>
       </Panel>
       {progress ? (
         <Text accessibilityLiveRegion="polite" style={styles.label}>
@@ -280,6 +276,11 @@ export default function ImportsScreen() {
             fragmentos · {active.ocr.width}×{active.ocr.height}. La lectura aún
             requiere revisión.
           </Text>
+          {active.kind === "card" && hasMultipleCardHeadings(active.ocr) && (
+            <Text style={styles.note}>
+              La foto tiene varias fichas. Separa los recuadros en fotos individuales para importarlos automáticamente.
+            </Text>
+          )}
           {active.kind === "card" && (
             <>
               {active.patch.photoPath && (
@@ -358,7 +359,7 @@ function CardEditor({
       const patch = approveCardPatch(draft);
       const photo = draft.patch.photoPath
         ? {}
-        : await savePhoto(draft.imageUri);
+        : await saveCardPhoto(draft.imageUri, draft.ocr);
       onChange({ ...draft, patch: { ...patch, ...photo }, reviewed: true });
     } catch (error) {
       reportError(error);

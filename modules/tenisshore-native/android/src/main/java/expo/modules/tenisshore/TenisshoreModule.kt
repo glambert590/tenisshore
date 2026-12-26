@@ -66,6 +66,18 @@ class TenisshoreModule : Module() {
       } finally { source.recycle() }
     }
 
+    AsyncFunction("sampleCardPhoto") { uri: String ->
+      val source = bitmap(uri, 320)
+      try {
+        val sample = Bitmap.createScaledBitmap(source, 64, 160, true)
+        try {
+          val pixels = IntArray(sample.width * sample.height)
+          sample.getPixels(pixels, 0, sample.width, 0, 0, sample.width, sample.height)
+          mapOf("width" to sample.width, "height" to sample.height, "pixels" to pixels.toList())
+        } finally { if (sample !== source) sample.recycle() }
+      } finally { source.recycle() }
+    }
+
     AsyncFunction("validateImage") { uri: String ->
       val file = localFile(uri)
       val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
