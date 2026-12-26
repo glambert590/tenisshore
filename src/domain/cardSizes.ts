@@ -1,3 +1,4 @@
+import { cardSizeHeadings } from "./cardLabels.ts";
 import type { OcrResult } from "./types.ts";
 
 const number = String.raw`\d{1,3}(?:[.,]5(?!\d))?`;
@@ -22,7 +23,7 @@ export function parseSizeList(value: string): number[] | undefined {
 
 export function readCardSizes(ocr: OcrResult): number[] | undefined {
   // Use geometry so a price in the adjacent column is never read as a shoe size.
-  const headings = ocr.tokens.filter((t) => /^tallas?\b/i.test(t.text.trim()));
+  const headings = cardSizeHeadings(ocr);
   if (headings.length !== 1) return;
   const heading = headings[0];
   const inline = heading.text.trim().replace(/^tallas?\s*:?\s*/i, "");

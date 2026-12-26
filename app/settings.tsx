@@ -1,4 +1,7 @@
-import { useState } from "react";
+import { useFocusEffect } from "expo-router";
+import type { CardLabel } from "../src/domain/cardLabels";
+import { labelKey } from "../src/domain/cardLabels";
+import { useCallback, useState } from "react";
 import { Alert, Linking, Pressable, Text, View } from "react-native";
 import * as Picker from "expo-document-picker";
 import * as Sharing from "expo-sharing";
@@ -8,6 +11,7 @@ import { useCatalog } from "../src/data/context";
 import { exportBackup, restoreBackup } from "../src/services/backup";
 import {
   Button,
+  Field,
   PageHeader,
   Panel,
   Screen,
@@ -31,6 +35,30 @@ export default function SettingsScreen() {
   const { palette, setPalette } = useTheme();
   const repo = useCatalog();
   const [busy, setBusy] = useState(false);
+  const [labels, setLabels] = useState<CardLabel[]>([]);
+  const [label, setLabel] = useState("");
+  const [brand, setBrand] = useState("");
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    repo.listCardLabels().then((entries) => { if (active) setLabels(entries); }).catch(reportError);
+    return () => { active = false; };
+  }, [repo]));
+  async function saveLabel() {
+    setBusy(true);
+    try {
+      const existing = labels.find((entry) => labelKey(entry.label) === labelKey(label));
+      if (existing && labelKey(existing.brand) !== labelKey(brand) &&
+          !(await confirm("Cambiar marca de la etiqueta", `${existing.label} se usa para ${existing.brand}. ¿Asignarla a ${brand.trim()}?`))) return;
+      await repo.saveCardLabel(label, brand);
+      setLabels(await repo.listCardLabels());
+      setLabel("");
+      setBrand("");
+    } catch (error) {
+      reportError(error);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function checkUpdate() {
     setBusy(true);
     const controller = new AbortController();
@@ -128,6 +156,19 @@ export default function SettingsScreen() {
               <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: palettes[key].accent }} />
               <Text style={styles.label}>{palettes[key].name}</Text>
             </Pressable>
+          ))}
+        </View>
+      </Panel>
+      <Panel title="Marcas y abreviaciones">
+        <Text style={styles.note}>Agrega la etiqueta que aparece junto al código en las fotos. Toca una existente para cambiar su marca.</Text>
+        <Field label="Etiqueta en la foto" placeholder="Ej. NB" value={label} onChangeText={setLabel} editable={!busy} />
+        <Field label="Marca" placeholder="Ej. New Balance" value={brand} onChangeText={setBrand} editable={!busy} />
+        <Button title="Guardar etiqueta" onPress={saveLabel} disabled={busy || !label.trim() || !brand.trim()} />
+        <View style={styles.row}>
+          {labels.map((entry) => (
+            <Button key={labelKey(entry.label)} secondary disabled={busy}
+              title={entry.label === entry.brand.toUpperCase() ? entry.brand : `${entry.label} · ${entry.brand}`}
+              onPress={() => { setLabel(entry.label); setBrand(entry.brand); }} />
           ))}
         </View>
       </Panel>
