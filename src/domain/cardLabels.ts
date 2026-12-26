@@ -19,6 +19,12 @@ export function cardSizeHeadings(ocr: OcrResult) {
   return ocr.tokens.filter((t) => /^tallas?(?=\s*[:\d]|\s*$)/i.test(t.text.trim()));
 }
 
+export function hasMultipleCardHeadings(ocr: OcrResult): boolean {
+  if (cardSizeHeadings(ocr).length > 1) return true;
+  const text = ocr.tokens.map((token) => token.text).join(" ").normalize("NFKD").replace(/\p{M}/gu, "");
+  return (text.match(/\bCODIGO\b/gi) ?? []).length > 1;
+}
+
 export function readCardLabel(ocr: OcrResult, labels: readonly CardLabel[]) {
   const [heading, second] = cardSizeHeadings(ocr);
   if (!heading || second) return;

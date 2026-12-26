@@ -5,8 +5,9 @@ import * as Picker from "expo-image-picker";
 import { uuid } from "expo-modules-core";
 import { nativeApi } from "../modules/tenisshore-native";
 import { useCatalog } from "../src/data/context";
-import type { ImportDraft, OcrResult, ProductPatch, SavedPhoto } from "../src/domain/types";
-import { cardFooterLimit, findCardPhotoBottom } from "../src/domain/cardCrop";
+import type { ImportDraft, ProductPatch } from "../src/domain/types";
+import { saveCardPhoto, saveImportedCard } from "../src/services/cardPhotos";
+import { hasMultipleCardHeadings } from "../src/domain/cardLabels";
 import { normalizeCode } from "../src/domain/catalog";
 import { pickAndImportImages } from "../src/domain/importBatch";
 import {
@@ -31,20 +32,6 @@ import {
 
 import { ProductGallery } from "../src/components/ProductGallery";
 import { chooseGalleryPhotos, withGalleryPhotos } from "../src/services/gallery";
-
-async function saveCardPhoto(uri: string, ocr: OcrResult): Promise<SavedPhoto> {
-  const limit = cardFooterLimit(ocr);
-  let bottom: number | undefined;
-  if (limit !== undefined) {
-    try {
-      const sample = await nativeApi().sampleCardPhoto?.(uri);
-      if (sample) bottom = findCardPhotoBottom(sample, limit);
-    } catch {
-      // A photo can still be saved if the edge cannot be detected.
-    }
-  }
-  return bottom === undefined ? savePhoto(uri) : savePhoto(uri, bottom);
-}
 
 export default function ImportsScreen() {
   const { styles } = useUi();
@@ -75,20 +62,7 @@ export default function ImportsScreen() {
           photoSignature: (uri) => nativeApi().photoSignature(uri),
           referenceUri: (product) => photoUri(product.thumbnailPath ?? product.photoPath),
           applyVerifiedStock: (code, price, sizes, brand) => repo.applyVerifiedCardStock(code, price, sizes, brand),
-          saveCompleteCard: async (card, uri, ocr) => {
-            let photo: SavedPhoto | undefined;
-            try {
-              return await repo.saveCompleteCard(card, async () => {
-                photo = await saveCardPhoto(uri, ocr);
-                return photo;
-              });
-            } catch (error) {
-              if (photo) {
-                await Promise.allSettled([photo.photoPath, photo.thumbnailPath].map((path) => removeFile(photoUri(path)!)));
-              }
-              throw error;
-            }
-          },
+          saveCompleteCard: (card, uri, ocr) => saveImportedCard(repo, card, uri, ocr),
           discardImage: removeFile,
           makeId: () => uuid.v4(),
           saveDraft: (draft) => repo.saveDraft(draft),
@@ -310,6 +284,11 @@ export default function ImportsScreen() {
             fragmentos · {active.ocr.width}×{active.ocr.height}. La lectura aún
             requiere revisión.
           </Text>
+          {active.kind === "card" && hasMultipleCardHeadings(active.ocr) && (
+            <Text style={styles.note}>
+              La foto tiene varias fichas. Separa los recuadros en fotos individuales para importarlos automáticamente.
+            </Text>
+          )}
           {active.kind === "card" && (
             <>
               {active.patch.photoPath && (

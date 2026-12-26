@@ -1,6 +1,6 @@
-import { cardSizeHeadings, defaultCardLabels, labelKey, readCardLabel } from "./cardLabels.ts";
+import { hasMultipleCardHeadings, defaultCardLabels, labelKey, readCardLabel } from "./cardLabels.ts";
 import type { CardLabel } from "./cardLabels.ts";
-import { normalizeCode, parseCard, parsePrice } from "./catalog.ts";
+import { cardPrices, normalizeCode, parseCard } from "./catalog.ts";
 import { readCardSizes } from "./cardSizes.ts";
 import { proposeTable } from "./table.ts";
 import type { CompleteCard, ImportDraft, OcrResult, Product } from "./types.ts";
@@ -139,10 +139,9 @@ export async function pickAndImportImages(
       const availableSizes = kind === "card" ? readCardSizes(ocr) : undefined;
       const normalized = text.normalize("NFD").replace(/\p{M}/gu, "");
       const explicitCode = normalized.match(/\bCODIGO\s*[:#-]?\s*([\w]+(?:[.,][\w]+)*)(?=\s|$)/i);
-      const prices = [...normalized.matchAll(/(?:\$\s*(\d+(?:[.,]\d{1,2})?)(?![\d.,])|(?<![\w.,-])(\d+(?:[.,]\d{1,2})?)\s*USD\b)/gi)]
-        .map((match) => parsePrice(match[1] ?? match[2]));
+      const prices = cardPrices(normalized);
       const price = prices.length && prices.every((n) => n === prices[0]) ? prices[0] : undefined;
-      const multiple = kind === "card" && cardSizeHeadings(ocr).length > 1;
+      const multiple = kind === "card" && hasMultipleCardHeadings(ocr);
       const legacy = explicitCode && (normalized.match(/\bCODIGO\b/gi) ?? []).length === 1
         ? normalizeCode(explicitCode[1]) : undefined;
       const header = kind === "card" && !multiple && !legacy ? readCardLabel(ocr, labels) : undefined;
