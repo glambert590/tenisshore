@@ -102,6 +102,7 @@ test("entering pending photos restores drafts without opening the gallery, inclu
 test("the gallery opens only after the user presses add photos", async () => {
   await renderAsync(<ImportsScreen />);
   await screen.findByText(/67.1 pendiente/);
+  expect(screen.queryByLabelText(/Marca del lote/)).toBeNull();
   await fireEventAsync.press(
     screen.getByRole("button", { name: /Cargar varios modelos|Añadir fotos/ }),
   );

@@ -1,4 +1,4 @@
-import { hasMultipleCardHeadings, defaultCardLabels, labelKey, readCardLabel } from "./cardLabels.ts";
+import { hasMultipleCardHeadings, defaultCardLabels, readCardLabel } from "./cardLabels.ts";
 import type { CardLabel } from "./cardLabels.ts";
 import { cardPrices, normalizeCode, parseCard } from "./catalog.ts";
 import { readCardSizes } from "./cardSizes.ts";
@@ -89,7 +89,6 @@ export interface ImageImportPorts {
 export async function pickAndImportImages(
   kind: ImportDraft["kind"],
   ports: ImageImportPorts,
-  batchBrand = "",
   labels: readonly CardLabel[] = defaultCardLabels,
 ): Promise<{ imported: number; created: number; updated: number; errors: string[]; notices: string[] }> {
   const selected = await ports.pick({
@@ -146,14 +145,11 @@ export async function pickAndImportImages(
         ? normalizeCode(explicitCode[1]) : undefined;
       const header = kind === "card" && !multiple && !legacy ? readCardLabel(ocr, labels) : undefined;
       const code = kind === "card" && !multiple ? (legacy ?? (header ? normalizeCode(header.code) : fields.code) ?? "") : "";
-      const chosenBrand = batchBrand.trim();
-      const conflict = !!(header?.brand && chosenBrand && labelKey(header.brand) !== labelKey(chosenBrand));
-      const brand = kind === "card" && !multiple && !conflict
-        ? header?.brand || chosenBrand || suggestBrand(text, catalog, await matchingPhotoBrands(imageUri))
+      const brand = kind === "card" && !multiple
+        ? header?.brand || suggestBrand(text, catalog, await matchingPhotoBrands(imageUri))
         : undefined;
       if (multiple) notices.push(`Imagen ${index + 1}: hay varias fichas. Separa los recuadros en fotos distintas para importarlos.`);
-      if (conflict) notices.push(`Imagen ${index + 1}: la marca del encabezado difiere de la marca del lote. Confírmala en revisión.`);
-      const trustedIdentity = !!(legacy || header?.brand || (header && chosenBrand));
+      const trustedIdentity = !!(legacy || header?.brand);
       if (brand && code && trustedIdentity && price !== undefined && availableSizes?.length && ports.saveCompleteCard) {
         try {
           const outcome = await ports.saveCompleteCard({ code, brand, priceCents: price, availableSizes }, imageUri, ocr);
