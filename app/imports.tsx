@@ -42,7 +42,6 @@ export default function ImportsScreen() {
     [progress, setProgress] = useState(""),
     [crop, setCrop] = useState(false);
   const [knownBrands, setKnownBrands] = useState<string[]>([]);
-  const [batchBrand, setBatchBrand] = useState("");
   const pendingCards = drafts.filter((draft) => draft.kind === "card");
   const active = drafts.find((d) => d.id === activeId);
   function update(draft: ImportDraft) {
@@ -71,7 +70,7 @@ export default function ImportsScreen() {
           },
           onProgress: (index, total) =>
             setProgress(`Leyendo imagen ${index} de ${total}…`),
-        }, batchBrand, kind === "card" ? await repo.listCardLabels() : undefined);
+        }, kind === "card" ? await repo.listCardLabels() : undefined);
         setCrop(false);
         if (created || updated || imported || notices.length || errors.length) {
           Alert.alert(
@@ -92,7 +91,7 @@ export default function ImportsScreen() {
         setProgress("");
       }
     },
-    [repo, batchBrand],
+    [repo],
   );
   useFocusEffect(
     useCallback(() => {
@@ -211,26 +210,19 @@ export default function ImportsScreen() {
       <PageHeader title="Fotos y pendientes"
         detail={drafts.length ? `${drafts.length} fichas y tablas pendientes de aplicar` : "Importa fichas y tablas para actualizar tu catálogo."} />
       <Panel title="Nueva importación">
-      <Field
-        label="Marca del lote de fotos (opcional)"
-        value={batchBrand}
-        onChangeText={setBatchBrand}
-        editable={!busy}
-        placeholder="Ej. New Balance"
-      />
-      <View style={styles.row}>
-        <Button
-          title="Añadir tablas"
-          onPress={() => add("table")}
-          disabled={busy}
-        />
-        <Button
-          title="Añadir fotos"
-          secondary
-          onPress={() => add("card")}
-          disabled={busy}
-        />
-      </View>
+        <View style={styles.row}>
+          <Button
+            title="Añadir tablas"
+            onPress={() => add("table")}
+            disabled={busy}
+          />
+          <Button
+            title="Añadir fotos"
+            secondary
+            onPress={() => add("card")}
+            disabled={busy}
+          />
+        </View>
       </Panel>
       {progress ? (
         <Text accessibilityLiveRegion="polite" style={styles.label}>

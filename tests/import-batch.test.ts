@@ -153,7 +153,7 @@ test("confirmed brands extend OCR and photo matching without using the product c
   assert.ok([...byCode.values()].every((d) => !d.reviewed));
 });
 
-test("a brand batch refreshes verified fichas directly and applies its brand only to new drafts", async () => {
+test("a legacy batch detects each brand separately and refreshes verified fichas", async () => {
   const { repo, ports } = setup(2);
   await repo.init();
   await repo.save({
@@ -167,13 +167,14 @@ test("a brand batch refreshes verified fichas directly and applies its brand onl
     return {
       width: 600, height: 800, elapsedMs: 10,
       tokens: [
+        { text: code === "71.0" ? "NEW BALANCE" : "ADIDAS", x: 20, y: 450, width: 120, height: 20 },
         { text: `CÓDIGO ${code}`, x: 20, y: 490, width: 120, height: 20 },
         { text: "TALLA 37-38 39.5", x: 20, y: 520, width: 160, height: 20 },
         { text: "35USD", x: 400, y: 520, width: 70, height: 20 },
       ],
     };
   };
-  const result = await pickAndImportImages("card", ports, "New Balance");
+  const result = await pickAndImportImages("card", ports);
   assert.equal(result.updated, 1);
   assert.equal(result.imported, 1);
   const [product] = await repo.list();
@@ -183,7 +184,7 @@ test("a brand batch refreshes verified fichas directly and applies its brand onl
   assert.deepEqual(product.availableSizes, [37, 38, 39.5]);
   const [pending] = await repo.listDrafts();
   assert.equal(pending.patch.code, "71.1");
-  assert.equal(pending.patch.brand, "New Balance");
+  assert.equal(pending.patch.brand, "Adidas");
   assert.deepEqual(pending.patch.availableSizes, [37, 38, 39.5]);
   assert.equal(pending.reviewed, false);
 });
@@ -224,7 +225,7 @@ test("new card headings resolve exact brands and leave unknown and multi-product
     updates.push([code, brand]);
     return code === "14";
   };
-  const result = await pickAndImportImages("card", ports, "", labels);
+  const result = await pickAndImportImages("card", ports, labels);
   assert.deepEqual(updates, [["14", "New Balance"], ["1", "Balenciaga"], ["1", "Puma"],
     ["7", "Chancletas"], ["11", "Niños"], ["80.5", "Línea Norte"]]);
   assert.equal(result.updated, 1);
@@ -279,6 +280,7 @@ test("a failed automatic save retains the image in a review draft", async () => 
   ports.recognize = async () => ({
     width: 600, height: 800, elapsedMs: 10,
     tokens: [
+      { text: "NIKE", x: 20, y: 450, width: 120, height: 20 },
       { text: "CÓDIGO 17", x: 20, y: 490, width: 120, height: 20 },
       { text: "TALLA 37-38", x: 20, y: 520, width: 160, height: 20 },
       { text: "35USD", x: 400, y: 520, width: 70, height: 20 },
@@ -286,7 +288,7 @@ test("a failed automatic save retains the image in a review draft", async () => 
   });
   ports.saveCompleteCard = async () => { throw new Error("Disk full"); };
   ports.discardImage = async () => { assert.fail("The review draft needs the original"); };
-  const result = await pickAndImportImages("card", ports, "Nike");
+  const result = await pickAndImportImages("card", ports);
   assert.equal(result.created, 0);
   assert.equal(result.imported, 1);
   assert.match(result.notices[0], /quedó en revisión/);
