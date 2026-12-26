@@ -11,6 +11,7 @@ import type { ImportDraft } from "../../src/domain/types";
 
 const mockRepo = {
   list: async () => [],
+  listCardLabels: async () => [],
   listDrafts: jest.fn<() => Promise<ImportDraft[]>>(),
   saveDraft: jest.fn<(value: ImportDraft) => Promise<void>>(),
 };

@@ -1,0 +1,49 @@
+import type { OcrResult } from "./types.ts";
+
+export type CardLabel = { label: string; brand: string };
+
+export const defaultCardLabels: readonly CardLabel[] = [
+  { label: "NB", brand: "New Balance" },
+  { label: "NEW BALANCE", brand: "New Balance" },
+  { label: "S-CH-T", brand: "Chancletas" },
+  { label: "NIÑOS", brand: "Niños" },
+  ...["Balenciaga", "Converse", "Vans", "Puma", "Nike", "Adidas", "Timberland"]
+    .map((brand) => ({ label: brand.toUpperCase(), brand })),
+];
+
+export function labelKey(value: string): string {
+  return value.normalize("NFKD").replace(/\p{M}/gu, "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+export function cardSizeHeadings(ocr: OcrResult) {
+  return ocr.tokens.filter((t) => /^tallas?(?=\s*[:\d]|\s*$)/i.test(t.text.trim()));
+}
+
+export function readCardLabel(ocr: OcrResult, labels: readonly CardLabel[]) {
+  const [heading, second] = cardSizeHeadings(ocr);
+  if (!heading || second) return;
+  const unit = Math.max(heading.height, 2);
+  const tokens = ocr.tokens.filter((t) =>
+    t.y < heading.y - unit * 0.65 && t.y >= heading.y - unit * 4 &&
+    t.x >= heading.x - unit && t.height >= unit * 0.45 && t.height <= unit * 2
+  );
+  const nearest = tokens
+    .filter((t) => Math.abs(t.x - heading.x) <= unit)
+    .sort((a, b) => b.y - a.y)[0];
+  if (!nearest) return;
+  const row = tokens.filter((t) => Math.abs(t.y - nearest.y) <= unit * 0.55)
+    .sort((a, b) => a.x - b.x);
+  const start = row.indexOf(nearest);
+  let line = nearest.text.trim();
+  let right = nearest.x + nearest.width;
+  for (const token of row.slice(start + 1)) {
+    if (token.x - right > unit * 1.5) break;
+    line += " " + token.text.trim();
+    right = token.x + token.width;
+  }
+  const match = line.match(/^(\p{L}[\p{L}\d -]*?)(?:\s*[:#]\s*|\s+)(\d+(?:[.,]\d+)*[A-Z]?)$/iu);
+  if (!match) return;
+  const key = labelKey(match[1]);
+  if (["CODIGO", "TALLA", "TALLAS", "PRECIO", "TIENDA", "USD", "CM"].includes(key)) return;
+  return { code: match[2], brand: labels.find((entry) => labelKey(entry.label) === key)?.brand };
+}

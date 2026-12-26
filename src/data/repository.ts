@@ -1,3 +1,5 @@
+import { defaultCardLabels, labelKey } from "../domain/cardLabels.ts";
+import type { CardLabel } from "../domain/cardLabels.ts";
 import type { Invoice, InvoiceTemplate } from "../domain/invoices.ts";
 import {
   applyRows,
@@ -55,7 +57,7 @@ export class CatalogRepository {
       await this.db.exec("PRAGMA journal_mode = WAL");
       await this.transaction(async () => {
         await this.db.exec(
-          "CREATE TABLE IF NOT EXISTS products (code TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS drafts (id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS invoice_templates (id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS invoices (id TEXT PRIMARY KEY NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL);",
+          "CREATE TABLE IF NOT EXISTS card_labels (label_key TEXT PRIMARY KEY NOT NULL, label TEXT NOT NULL, brand TEXT NOT NULL); CREATE TABLE IF NOT EXISTS products (code TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS drafts (id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS invoice_templates (id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS invoices (id TEXT PRIMARY KEY NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL);",
         );
         if ((versions[0]?.user_version ?? 0) < 2) {
           const products = await this.load();
@@ -94,10 +96,34 @@ export class CatalogRepository {
       await this.put(product);
     }));
   }
+  listCardLabels(): Promise<CardLabel[]> {
+    return this.exclusive(async () => {
+      const saved = await this.db.all<CardLabel>("SELECT label, brand FROM card_labels ORDER BY label_key");
+      const entries = new Map(defaultCardLabels.map((entry) => [labelKey(entry.label), entry]));
+      for (const entry of saved) entries.set(labelKey(entry.label), entry);
+      return [...entries.values()];
+    });
+  }
+  saveCardLabel(label: string, brand: string): Promise<void> {
+    label = label.trim();
+    brand = brand.trim();
+    const key = labelKey(label);
+    if (!/^\p{L}[\p{L}\d -]*$/u.test(label) || !key || !brand ||
+        ["CODIGO", "TALLA", "TALLAS", "PRECIO", "TIENDA", "USD", "CM"].includes(key)) {
+      throw new Error("Escribe una etiqueta válida y el nombre de la marca.");
+    }
+    return this.exclusive(() => this.db.run(
+      "INSERT INTO card_labels(label_key, label, brand) VALUES (?, ?, ?) ON CONFLICT(label_key) DO UPDATE SET label = excluded.label, brand = excluded.brand",
+      [key, label, brand],
+    ));
+  }
   deleteProduct(code: string, brand?: string | null): Promise<void> {
-    return this.exclusive(() =>
-      this.db.run("DELETE FROM products WHERE code = ?", [productKey(code, brand)]),
-    );
+    return this.deleteProducts([productKey(code, brand)]);
+  }
+  deleteProducts(keys: readonly string[]): Promise<void> {
+    return this.exclusive(() => this.transaction(async () => {
+      for (const key of keys) await this.db.run("DELETE FROM products WHERE code = ?", [key]);
+    }));
   }
   saveDraft(draft: ImportDraft): Promise<void> {
     return this.exclusive(() =>
@@ -117,9 +143,12 @@ export class CatalogRepository {
     );
   }
   deleteDraft(id: string): Promise<void> {
-    return this.exclusive(() =>
-      this.db.run("DELETE FROM drafts WHERE id = ?", [id]),
-    );
+    return this.deleteDrafts([id]);
+  }
+  deleteDrafts(ids: readonly string[]): Promise<void> {
+    return this.exclusive(() => this.transaction(async () => {
+      for (const id of ids) await this.db.run("DELETE FROM drafts WHERE id = ?", [id]);
+    }));
   }
   applyVerifiedCardStock(code: string, priceCents?: number, availableSizes?: number[], brand?: string): Promise<boolean> {
     return this.exclusive(async () => {

@@ -41,6 +41,7 @@ export default function ImportsScreen() {
     [crop, setCrop] = useState(false);
   const [knownBrands, setKnownBrands] = useState<string[]>([]);
   const [batchBrand, setBatchBrand] = useState("");
+  const pendingCards = drafts.filter((draft) => draft.kind === "card");
   const active = drafts.find((d) => d.id === activeId);
   function update(draft: ImportDraft) {
     setDrafts((old) => old.map((d) => (d.id === draft.id ? draft : d)));
@@ -68,7 +69,7 @@ export default function ImportsScreen() {
           },
           onProgress: (index, total) =>
             setProgress(`Leyendo imagen ${index} de ${total}…`),
-        }, batchBrand);
+        }, batchBrand, kind === "card" ? await repo.listCardLabels() : undefined);
         setCrop(false);
         if (updated || notices.length || errors.length) {
           Alert.alert(
@@ -93,10 +94,10 @@ export default function ImportsScreen() {
     useCallback(() => {
       let canceled = false;
       (async () => {
-        const [stored, products] = await Promise.all([repo.listDrafts(), repo.list()]);
+        const [stored, products, labels] = await Promise.all([repo.listDrafts(), repo.list(), repo.listCardLabels()]);
         if (canceled) return;
         setDrafts(stored);
-        setKnownBrands([...new Set(products.flatMap((p) => p.brand ? [p.brand] : []))].sort());
+        setKnownBrands([...new Set([...products.flatMap((p) => p.brand ? [p.brand] : []), ...labels.map((entry) => entry.brand)])].sort());
       })().catch(reportError);
       return () => {
         canceled = true;
@@ -144,20 +145,24 @@ export default function ImportsScreen() {
       setBusy(false);
     }
   }
-  async function discard(id: string) {
-    if (
-      !(await confirm(
-        "Descartar imagen",
-        "Se eliminará este borrador sin cambiar el catálogo.",
-      ))
-    )
-      return;
+  async function discard(ids: string[]) {
+    if (busy) return;
+    setBusy(true);
     try {
-      await repo.deleteDraft(id);
-      setDrafts((old) => old.filter((d) => d.id !== id));
-      if (id === activeId) setActiveId(null);
+      if (!(await confirm(
+        ids.length === 1 ? "Descartar imagen" : "Descartar fichas pendientes",
+        `¿Descartar ${ids.length} ${ids.length === 1 ? "imagen pendiente" : "imágenes pendientes"}?`,
+      ))) return;
+      await repo.deleteDrafts(ids);
+      setDrafts((old) => old.filter((draft) => !ids.includes(draft.id)));
+      if (activeId && ids.includes(activeId)) {
+        setActiveId(null);
+        setCrop(false);
+      }
     } catch (error) {
       reportError(error);
+    } finally {
+      setBusy(false);
     }
   }
   async function apply() {
@@ -229,7 +234,13 @@ export default function ImportsScreen() {
         </Text>
       ) : null}
       {drafts.length > 0 && (
-        <Text accessibilityRole="header" style={styles.sectionTitle}>Pendientes</Text>
+        <View style={styles.row}>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>Pendientes</Text>
+          {pendingCards.length > 0 && (
+            <Button title="Descartar todas las fichas" destructive disabled={busy}
+              onPress={() => discard(pendingCards.map((draft) => draft.id))} />
+          )}
+        </View>
       )}
       {drafts.map((draft, i) => (
         <View key={draft.id} style={[styles.card, styles.row]}>
@@ -245,7 +256,7 @@ export default function ImportsScreen() {
           <Button
             title="Descartar"
             destructive
-            onPress={() => discard(draft.id)}
+            onPress={() => discard([draft.id])}
             disabled={busy}
           />
         </View>

@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import {
+  BackHandler,
   FlatList,
   Keyboard,
   Pressable,
@@ -19,7 +20,7 @@ import { filterProducts, productKey } from "../src/domain/catalog";
 import { AppDrawer, MenuControl } from "../src/components/AppDrawer";
 import { BrandMark } from "../src/components/BrandMark";
 import { CatalogCard } from "../src/components/CatalogCard";
-import { Button, PageHeader, Screen, useUi, reportError } from "../src/components/ui";
+import { Button, PageHeader, Screen, useUi, reportError, confirm } from "../src/components/ui";
 
 export default function CatalogScreen() {
   const { colors } = useUi();
@@ -40,6 +41,20 @@ export default function CatalogScreen() {
     [brand, setBrand] = useState(""),
     [size, setSize] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selecting, setSelecting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const leaveSelection = useCallback(() => {
+    setSelecting(false);
+    setSelected(new Set());
+  }, []);
+  useFocusEffect(useCallback(() => {
+    if (!selecting) return;
+    const back = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (!deleting) leaveSelection();
+      return true;
+    });
+    return () => back.remove();
+  }, [selecting, deleting, leaveSelection]));
   useFocusEffect(
     useCallback(() => {
       let active = true;
@@ -83,7 +98,7 @@ export default function CatalogScreen() {
     setCode("");
     setBrand("");
     setSize("");
-    setSelected(new Set());
+    leaveSelection();
   }
   function toggle(value: string) {
     setSelected((old) => {
@@ -92,6 +107,22 @@ export default function CatalogScreen() {
       else next.add(value);
       return next;
     });
+  }
+  async function deleteSelection() {
+    const keys = selectedCodes;
+    if (!keys.length || deleting) return;
+    setDeleting(true);
+    try {
+      if (!(await confirm("Eliminar productos", `¿Estás seguro de que quieres eliminar ${keys.length} ${keys.length === 1 ? "producto" : "productos"} del catálogo?`))) return;
+      await repo.deleteProducts(keys);
+      const deleted = new Set(keys);
+      setProducts((old) => old.filter((product) => !deleted.has(productKey(product.code, product.brand))));
+      leaveSelection();
+    } catch (error) {
+      reportError(error);
+    } finally {
+      setDeleting(false);
+    }
   }
   function share(codes: string[]) {
     router.push({
@@ -211,7 +242,7 @@ export default function CatalogScreen() {
                   <Text style={home.textAction}>Limpiar filtros</Text>
                 </Pressable>
               )}
-              {visible.length > 0 && (
+              {selecting && visible.length > 0 && (
                 <Pressable
                   accessibilityRole="button"
                   onPress={() =>
@@ -248,37 +279,47 @@ export default function CatalogScreen() {
         renderItem={({ item }) => (
           <CatalogCard
             product={item}
+            selecting={selecting}
             selected={selected.has(productKey(item.code, item.brand))}
             width={cardWidth}
-            onOpen={() =>
-              router.push({ pathname: "/product", params: { code: item.code, identity: productKey(item.code, item.brand) } })
-            }
-            onSelect={() => toggle(productKey(item.code, item.brand))}
+            onOpen={() => {
+              const key = productKey(item.code, item.brand);
+              if (selecting) {
+                if (!deleting) toggle(key);
+              } else {
+                router.push({ pathname: "/product", params: { code: item.code, identity: key } });
+              }
+            }}
+            onLongPress={() => {
+              setSelecting(true);
+              setSelected(new Set([productKey(item.code, item.brand)]));
+            }}
             onShare={() => share([productKey(item.code, item.brand)])}
           />
         )}
       />
-      <Pressable accessibilityRole="button" accessibilityLabel="Agregar producto"
-        style={[home.fab, selectedCodes.length > 0 && { bottom: 84 }]}
-        onPress={() => open("/product")}>
-        <Text className="text-[38px] font-medium leading-[42px] text-white">+</Text>
-      </Pressable>
-      {selectedCodes.length > 0 && (
+      {!selecting && (
+        <Pressable accessibilityRole="button" accessibilityLabel="Agregar producto"
+          style={home.fab} onPress={() => open("/product")}>
+          <Text className="text-[38px] font-medium leading-[42px] text-white">+</Text>
+        </Pressable>
+      )}
+      {selecting && (
         <View style={home.selectionBar}>
-          <View style={{ flex: 1 }}>
-            <Button
-              title={`Compartir ${selectedCodes.length} por WhatsApp`}
-              onPress={() => share(selectedCodes)}
-            />
+          <View style={home.resultsRow}>
+            <Text style={home.resultCount} accessibilityLiveRegion="polite">{selectedCodes.length} seleccionados</Text>
+            <Pressable accessibilityRole="button" onPress={leaveSelection} disabled={deleting} style={home.clearSelection}>
+              <Text style={home.textAction}>Salir de selección</Text>
+            </Pressable>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Quitar selección"
-            onPress={() => setSelected(new Set())}
-            style={home.clearSelection}
-          >
-            <Text style={home.textAction}>Quitar</Text>
-          </Pressable>
+          <View style={home.selectionActions}>
+            <View style={{ flex: 1 }}>
+              <Button title="Compartir por WhatsApp" onPress={() => share(selectedCodes)}
+                disabled={!selectedCodes.length || deleting} />
+            </View>
+            <Button title="Eliminar" onPress={deleteSelection} destructive
+              disabled={!selectedCodes.length || deleting} />
+          </View>
         </View>
       )}
     </Screen>
@@ -353,10 +394,8 @@ const makeHome = (colors: PaletteColors) => StyleSheet.create({
   },
   emptyTitle: { fontSize: 18, fontWeight: "600", color: colors.ink },
   emptyText: { fontSize: 14, lineHeight: 22, color: colors.muted },
+  selectionActions: { flexDirection: "row", alignItems: "center", gap: 10 },
   selectionBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
     backgroundColor: "white",
     paddingHorizontal: 18,
     paddingVertical: 12,

@@ -187,3 +187,51 @@ test("a brand batch refreshes verified fichas directly and applies its brand onl
   assert.deepEqual(pending.patch.availableSizes, [37, 38, 39.5]);
   assert.equal(pending.reviewed, false);
 });
+
+test("new card headings resolve exact brands and leave unknown and multi-product photos pending", async () => {
+  const { repo, ports } = setup(8);
+  await repo.init();
+  await repo.saveCardLabel("LN", "Línea Norte");
+  const labels = await repo.listCardLabels();
+  const token = (text: string, x: number, y: number, width: number, height = 22) => ({ text, x, y, width, height });
+  const headers = [
+    ["NB", "14"], ["BALENCIAGA", "1"], ["PUMA", "1"], ["S-CH-T", "7"],
+    ["NIÑOS", "11"], ["ABC", "27"], ["LN", "80.5"], ["NIÑOS", "11"],
+  ];
+  ports.recognize = async (uri) => {
+    const index = Number(uri.split("-").pop());
+    const [label, code] = headers[index];
+    const labelWidth = label.length * 15;
+    const children = label === "NIÑOS";
+    return {
+      width: 960, height: 1280, elapsedMs: 1,
+      tokens: [
+        token("999", 160, 330, 75),
+        token(label, 125, 958, labelWidth), token(code, 140 + labelWidth, 958, 45),
+        token("TALLA", 121, 1045, 108, 36),
+        token(children ? "19.5 20 CM" : "39 AL 43", 250, 1045, 160, 35),
+        token("33USD", 700, 1010, 120, 35),
+        ...(index === 7 ? [
+          token("NIÑOS 12", 554, 958, 160),
+          token("TALLA", 554, 1045, 108, 36),
+          token("19.5 20.5 CM", 550, 1100, 180),
+        ] : []),
+      ],
+    };
+  };
+  const updates: [string, string | undefined][] = [];
+  ports.applyVerifiedStock = async (code, _price, _sizes, brand) => {
+    updates.push([code, brand]);
+    return code === "14";
+  };
+  const result = await pickAndImportImages("card", ports, "", labels);
+  assert.deepEqual(updates, [["14", "New Balance"], ["1", "Balenciaga"], ["1", "Puma"],
+    ["7", "Chancletas"], ["11", "Niños"], ["80.5", "Línea Norte"]]);
+  assert.equal(result.updated, 1);
+  const drafts = await repo.listDrafts();
+  assert.equal(drafts.find((draft) => draft.patch.code === "27")?.patch.brand, undefined);
+  assert.equal(drafts.find((draft) => draft.patch.code === "11")?.patch.availableSizes, undefined);
+  assert.deepEqual(drafts.find((draft) => draft.patch.code === "7")?.patch.availableSizes, [39, 40, 41, 42, 43]);
+  assert.deepEqual(drafts.find((draft) => draft.patch.code === "")?.patch, { code: "" });
+  assert.match(result.notices.join(" "), /varias fichas/);
+});

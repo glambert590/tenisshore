@@ -1,4 +1,6 @@
-import { parseCard, parsePrice } from "./catalog.ts";
+import { cardSizeHeadings, defaultCardLabels, labelKey, readCardLabel } from "./cardLabels.ts";
+import type { CardLabel } from "./cardLabels.ts";
+import { normalizeCode, parseCard, parsePrice } from "./catalog.ts";
 import { readCardSizes } from "./cardSizes.ts";
 import { proposeTable } from "./table.ts";
 import type { ImportDraft, OcrResult, Product } from "./types.ts";
@@ -87,6 +89,7 @@ export async function pickAndImportImages(
   kind: ImportDraft["kind"],
   ports: ImageImportPorts,
   batchBrand = "",
+  labels: readonly CardLabel[] = defaultCardLabels,
 ): Promise<{ imported: number; updated: number; errors: string[]; notices: string[] }> {
   const selected = await ports.pick({
     mediaTypes: ["images"],
@@ -137,18 +140,27 @@ export async function pickAndImportImages(
       const prices = [...normalized.matchAll(/(?:\$\s*(\d+(?:[.,]\d{1,2})?)(?![\d.,])|(?<![\w.,-])(\d+(?:[.,]\d{1,2})?)\s*USD\b)/gi)]
         .map((match) => parsePrice(match[1] ?? match[2]));
       const price = prices.length && prices.every((n) => n === prices[0]) ? prices[0] : undefined;
-      const brand = kind === "card"
-        ? batchBrand.trim() || suggestBrand(text, catalog, await matchingPhotoBrands(imageUri))
+      const multiple = kind === "card" && cardSizeHeadings(ocr).length > 1;
+      const legacy = explicitCode && (normalized.match(/\bCODIGO\b/gi) ?? []).length === 1
+        ? normalizeCode(explicitCode[1]) : undefined;
+      const header = kind === "card" && !multiple && !legacy ? readCardLabel(ocr, labels) : undefined;
+      const code = kind === "card" && !multiple ? (legacy ?? (header ? normalizeCode(header.code) : fields.code) ?? "") : "";
+      const chosenBrand = batchBrand.trim();
+      const conflict = !!(header?.brand && chosenBrand && labelKey(header.brand) !== labelKey(chosenBrand));
+      const brand = kind === "card" && !multiple && !conflict
+        ? header?.brand || chosenBrand || suggestBrand(text, catalog, await matchingPhotoBrands(imageUri))
         : undefined;
+      if (multiple) notices.push(`Imagen ${index + 1}: hay varias fichas. Separa los recuadros en fotos distintas para importarlos.`);
+      if (conflict) notices.push(`Imagen ${index + 1}: la marca del encabezado difiere de la marca del lote. Confírmala en revisión.`);
       if (
-        kind === "card" && brand && fields.code && explicitCode &&
-        (normalized.match(/\bCODIGO\b/gi) ?? []).length === 1 &&
-        await ports.applyVerifiedStock?.(fields.code, price, availableSizes, brand)
+        brand && code && (legacy || header?.brand) &&
+        (price !== undefined || availableSizes !== undefined) &&
+        await ports.applyVerifiedStock?.(code, price, availableSizes, brand)
       ) {
-        if (price !== undefined || availableSizes !== undefined) updated++;
+        updated++;
         if (price === undefined || availableSizes === undefined) {
           const missing = [availableSizes === undefined && "tallas", price === undefined && "precio"].filter(Boolean);
-          notices.push(`${fields.code}: se conservaron los datos anteriores de ${missing.join(" y ")}.`);
+          notices.push(`${code}: se conservaron los datos anteriores de ${missing.join(" y ")}.`);
         }
         await ports.discardImage?.(imageUri).catch(() => undefined);
         continue;
@@ -160,10 +172,10 @@ export async function pickAndImportImages(
         ocr,
         ...proposal,
         patch: {
-          code: kind === "card" ? (fields.code ?? "") : "",
+          code,
           ...(brand ? { brand } : {}),
           ...(availableSizes ? { availableSizes } : {}),
-          ...(kind === "card" && fields.priceCents !== null
+          ...(kind === "card" && !multiple && fields.priceCents !== null
             ? { priceCents: fields.priceCents }
             : {}),
         },

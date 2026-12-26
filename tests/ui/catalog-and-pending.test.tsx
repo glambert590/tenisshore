@@ -6,7 +6,7 @@ import {
   fireEventAsync,
   waitFor,
 } from "@testing-library/react-native";
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, Alert } from "react-native";
 import { router } from "expo-router";
 import CatalogScreen from "../../app/index";
 import ImportsScreen from "../../app/imports";
@@ -15,6 +15,9 @@ import type { Product, ImportDraft } from "../../src/domain/types";
 const mockRepo = {
   list: jest.fn<() => Promise<Product[]>>(),
   listDrafts: jest.fn<() => Promise<ImportDraft[]>>(),
+  listCardLabels: jest.fn<() => Promise<{ label: string; brand: string }[]>>(),
+  deleteDrafts: jest.fn<(ids: string[]) => Promise<void>>(),
+  deleteProducts: jest.fn<(keys: string[]) => Promise<void>>(),
   saveDraft: jest.fn<(value: ImportDraft) => Promise<void>>(),
 };
 const mockRecognize = jest.fn();
@@ -85,6 +88,7 @@ beforeEach(() => {
     { ...product, code: "64.10", brand: "Adidas", availableSizes: [36] },
   ]);
   mockRepo.listDrafts.mockResolvedValue([draft]);
+  mockRepo.listCardLabels.mockResolvedValue([]);
   mockPick.mockResolvedValue({ canceled: true, assets: null });
 });
 
@@ -118,12 +122,16 @@ test("the main screen shows pending imports and opens them without launching the
 
 test("catalog selection sends only the selected model to WhatsApp", async () => {
   await renderAsync(<CatalogScreen />);
-  const select = await screen.findByRole("checkbox", {
-    name: "Seleccionar modelo 71.10",
-  });
-  await fireEventAsync.press(select);
+  const first = await screen.findByRole("button", { name: "Ver ficha Nike 71.10" });
+  expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+  await fireEventAsync(first, "longPress");
+  expect(screen.getByRole("checkbox", { name: "Seleccionar modelo 71.10", checked: true })).toBeTruthy();
+  const second = screen.getByRole("checkbox", { name: "Seleccionar modelo 64.10", checked: false });
+  await fireEventAsync.press(second);
+  expect(screen.getByText("2 seleccionados")).toBeTruthy();
+  await fireEventAsync.press(second);
   await fireEventAsync.press(
-    screen.getByRole("button", { name: "Compartir 1 por WhatsApp" }),
+    screen.getByRole("button", { name: "Compartir por WhatsApp" }),
   );
   expect(router.push).toHaveBeenCalledWith({
     pathname: "/share",
@@ -181,4 +189,38 @@ test("the floating add button opens the product form from the catalog", async ()
   expect(screen.queryByRole("button", { name: /Revisar pendientes/ })).toBeNull();
   await fireEventAsync.press(screen.getByRole("button", { name: "Agregar producto" }));
   expect(router.push).toHaveBeenCalledWith("/product");
+});
+
+test("bulk deletion can be canceled and confirms only selected products", async () => {
+  let confirm = false;
+  const dialog = jest.spyOn(Alert, "alert").mockImplementation((_, __, buttons) => {
+    buttons?.[confirm ? 1 : 0].onPress?.();
+  });
+  try {
+    await renderAsync(<CatalogScreen />);
+    await fireEventAsync(await screen.findByRole("button", { name: "Ver ficha Nike 71.10" }), "longPress");
+    await fireEventAsync.press(screen.getByRole("button", { name: "Eliminar" }));
+    expect(mockRepo.deleteProducts).not.toHaveBeenCalled();
+    confirm = true;
+    await fireEventAsync.press(screen.getByRole("button", { name: "Eliminar" }));
+    expect(mockRepo.deleteProducts).toHaveBeenCalledWith([JSON.stringify(["71.10", "nike"])]);
+    expect(screen.queryByText("71.10")).toBeNull();
+    expect(screen.getByText("64.10")).toBeTruthy();
+  } finally {
+    dialog.mockRestore();
+  }
+});
+
+test("discarding all pending cards preserves pending tables", async () => {
+  const dialog = jest.spyOn(Alert, "alert").mockImplementation((_, __, buttons) => buttons?.[1].onPress?.());
+  mockRepo.listDrafts.mockResolvedValue([draft, { ...draft, id: "second" }, { ...draft, id: "table", kind: "table" }]);
+  try {
+    await renderAsync(<ImportsScreen />);
+    await fireEventAsync.press(await screen.findByRole("button", { name: "Descartar todas las fichas" }));
+    expect(mockRepo.deleteDrafts).toHaveBeenCalledWith(["pending-1", "second"]);
+    expect(screen.queryByText(/67.1 pendiente/)).toBeNull();
+    expect(screen.getByText(/Tabla pendiente/)).toBeTruthy();
+  } finally {
+    dialog.mockRestore();
+  }
 });

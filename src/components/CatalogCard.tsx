@@ -9,16 +9,18 @@ import { useUi } from "./ui";
 export function CatalogCard({
   product,
   selected,
+  selecting,
   width,
   onOpen,
-  onSelect,
+  onLongPress,
   onShare,
 }: {
   product: Product;
   selected: boolean;
+  selecting: boolean;
   width: number;
   onOpen: () => void;
-  onSelect: () => void;
+  onLongPress: () => void;
   onShare: () => void;
 }) {
   const { colors } = useUi();
@@ -52,8 +54,13 @@ export function CatalogCard({
       >
         <Pressable
           onPress={onOpen}
-          accessibilityRole="button"
-          accessibilityLabel={`Ver ficha ${product.brand ?? ""} ${product.code}`}
+          onLongPress={selecting ? undefined : onLongPress}
+          accessibilityRole={selecting ? "checkbox" : "button"}
+          accessibilityState={selecting ? { checked: selected } : undefined}
+          accessibilityLabel={selecting ? `Seleccionar modelo ${product.code}` : `Ver ficha ${product.brand ?? ""} ${product.code}`}
+          accessibilityHint={selecting ? product.brand ?? undefined : "Mantén pulsado para seleccionar varios productos"}
+          accessibilityActions={selecting ? undefined : [{ name: "select", label: "Seleccionar producto" }]}
+          onAccessibilityAction={(event) => { if (event.nativeEvent.actionName === "select") onLongPress(); }}
           style={({ pressed }) => ({ opacity: pressed ? 0.88 : 1, transform: [{ scale: pressed ? 0.985 : 1 }] })}
         >
           <View className="relative aspect-square items-center justify-center overflow-hidden" style={{ backgroundColor: colors.tint }}>
@@ -92,43 +99,33 @@ export function CatalogCard({
                   : "Sin tallas disponibles"}
             </Text>
           </View>
-        </Pressable>
-        <Pressable
-          accessibilityRole="checkbox"
-          accessibilityLabel={`Seleccionar modelo ${product.code}`}
-          accessibilityState={{ checked: selected }}
-          onPress={onSelect}
-          style={card.selectTarget}
-        >
-          <View
-            style={[
-              card.checkbox,
-              {
+          {selecting && (
+            <View pointerEvents="none" style={card.selectTarget} accessible={false}>
+              <View style={[card.checkbox, {
                 backgroundColor: selected ? colors.accent : "white",
-                borderColor: selected ? colors.accent : "#6B8879",
-              },
-            ]}
-          >
-            <Text style={{ color: "white", fontWeight: "700", fontSize: 14 }}>
-              {selected ? "✓" : ""}
+                borderColor: selected ? colors.accent : colors.border,
+              }]}>
+                <Text style={{ color: "white", fontWeight: "700", fontSize: 14 }}>
+                  {selected ? "✓" : ""}
+                </Text>
+              </View>
+            </View>
+          )}
+          <View style={[card.priceRow, !selecting && card.withShare]}>
+            <Text style={card.price} numberOfLines={1}>
+              {product.priceCents === null ? "Sin precio" : `$${(product.priceCents / 100).toFixed(2)}`}
+              {product.priceCents !== null && <Text style={card.currency}> USD</Text>}
             </Text>
           </View>
         </Pressable>
-        <View className="min-h-12 flex-row items-center justify-between gap-1 px-3">
-          <Text style={card.price} numberOfLines={1}>
-            {product.priceCents === null ? "Sin precio" : `$${(product.priceCents / 100).toFixed(2)}`}
-            {product.priceCents !== null && <Text style={card.currency}> USD</Text>}
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Compartir modelo ${product.code}`}
-            onPress={onShare}
-            className="min-h-11 justify-center rounded-full"
-            android_ripple={{ color: colors.tint }}
-          >
-            <Text className="rounded-full px-2 py-1.5 text-[10px] font-bold" style={{ backgroundColor: colors.tint, color: colors.accent }}>Compartir</Text>
+        {!selecting && (
+          <Pressable accessibilityRole="button" accessibilityLabel={`Compartir modelo ${product.code}`}
+            onPress={onShare} style={card.share} android_ripple={{ color: colors.tint }}>
+            <Text className="rounded-full px-2 py-1.5 text-[10px] font-bold" style={{ backgroundColor: colors.tint, color: colors.accent }}>
+              Compartir
+            </Text>
           </Pressable>
-        </View>
+        )}
       </View>
     </View>
   );
@@ -147,6 +144,9 @@ const makeCard = (colors: PaletteColors) => StyleSheet.create({
   placeholder: { color: colors.muted, fontSize: 12 },
   code: { fontSize: 12, color: colors.muted, fontWeight: "600", flexShrink: 1 },
   sizes: { color: colors.muted, fontSize: 11, lineHeight: 16 },
+  priceRow: { minHeight: 48, justifyContent: "center", paddingHorizontal: 12 },
+  withShare: { paddingRight: 82 },
+  share: { position: "absolute", bottom: 0, right: 12, minHeight: 48, justifyContent: "center", borderRadius: 24 },
   price: { fontSize: 16, fontWeight: "700", color: colors.accent, flexShrink: 1 },
   currency: { fontSize: 9, color: colors.muted, fontWeight: "500" },
   photoCount: {
