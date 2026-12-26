@@ -5,7 +5,8 @@ import * as Picker from "expo-image-picker";
 import { uuid } from "expo-modules-core";
 import { nativeApi } from "../modules/tenisshore-native";
 import { useCatalog } from "../src/data/context";
-import type { ImportDraft, ProductPatch } from "../src/domain/types";
+import type { ImportDraft, OcrResult, ProductPatch, SavedPhoto } from "../src/domain/types";
+import { cardFooterLimit, findCardPhotoBottom } from "../src/domain/cardCrop";
 import { normalizeCode } from "../src/domain/catalog";
 import { pickAndImportImages } from "../src/domain/importBatch";
 import {
@@ -31,6 +32,20 @@ import {
 import { ProductGallery } from "../src/components/ProductGallery";
 import { chooseGalleryPhotos, withGalleryPhotos } from "../src/services/gallery";
 
+async function saveCardPhoto(uri: string, ocr: OcrResult): Promise<SavedPhoto> {
+  const limit = cardFooterLimit(ocr);
+  let bottom: number | undefined;
+  if (limit !== undefined) {
+    try {
+      const sample = await nativeApi().sampleCardPhoto?.(uri);
+      if (sample) bottom = findCardPhotoBottom(sample, limit);
+    } catch {
+      // A photo can still be saved if the edge cannot be detected.
+    }
+  }
+  return bottom === undefined ? savePhoto(uri) : savePhoto(uri, bottom);
+}
+
 export default function ImportsScreen() {
   const { styles } = useUi();
   const repo = useCatalog();
@@ -52,7 +67,7 @@ export default function ImportsScreen() {
       setBusy(true);
       try {
         nativeApi(); // Fail before opening the picker if this is Expo Go.
-        const { errors, updated, notices } = await pickAndImportImages(kind, {
+        const { created, errors, imported, updated, notices } = await pickAndImportImages(kind, {
           pick: (options) => Picker.launchImageLibraryAsync(options),
           keepImage: (asset) => keepImage(asset.uri, asset.width, asset.height),
           recognize: (uri) => nativeApi().recognize(uri),
@@ -60,22 +75,37 @@ export default function ImportsScreen() {
           photoSignature: (uri) => nativeApi().photoSignature(uri),
           referenceUri: (product) => photoUri(product.thumbnailPath ?? product.photoPath),
           applyVerifiedStock: (code, price, sizes, brand) => repo.applyVerifiedCardStock(code, price, sizes, brand),
+          saveCompleteCard: async (card, uri, ocr) => {
+            let photo: SavedPhoto | undefined;
+            try {
+              return await repo.saveCompleteCard(card, async () => {
+                photo = await saveCardPhoto(uri, ocr);
+                return photo;
+              });
+            } catch (error) {
+              if (photo) {
+                await Promise.allSettled([photo.photoPath, photo.thumbnailPath].map((path) => removeFile(photoUri(path)!)));
+              }
+              throw error;
+            }
+          },
           discardImage: removeFile,
           makeId: () => uuid.v4(),
           saveDraft: (draft) => repo.saveDraft(draft),
           onDraft: (draft) => {
             setDrafts((old) => [...old, draft]);
-            setActiveId(draft.id);
           },
           onProgress: (index, total) =>
             setProgress(`Leyendo imagen ${index} de ${total}…`),
         }, batchBrand, kind === "card" ? await repo.listCardLabels() : undefined);
         setCrop(false);
-        if (updated || notices.length || errors.length) {
+        if (created || updated || imported || notices.length || errors.length) {
           Alert.alert(
-            updated ? "Catálogo actualizado" : "Resultado de la importación",
+            created || updated ? "Catálogo actualizado" : "Resultado de la importación",
             [
-              updated ? `${updated} fichas actualizaron tallas o precio sin revisión.` : "",
+              created ? `Productos nuevos guardados automáticamente: ${created}.` : "",
+              updated ? `Productos actualizados automáticamente: ${updated}.` : "",
+              imported ? `Imágenes pendientes de revisión: ${imported}.` : "",
               ...notices,
               ...errors,
             ].filter(Boolean).join("\n"),
@@ -358,7 +388,7 @@ function CardEditor({
       const patch = approveCardPatch(draft);
       const photo = draft.patch.photoPath
         ? {}
-        : await savePhoto(draft.imageUri);
+        : await saveCardPhoto(draft.imageUri, draft.ocr);
       onChange({ ...draft, patch: { ...patch, ...photo }, reviewed: true });
     } catch (error) {
       reportError(error);

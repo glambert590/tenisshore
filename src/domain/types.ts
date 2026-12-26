@@ -72,3 +72,10 @@ export interface BackupManifest {
   version: 1 | 2;
   products: Product[];
 }
+
+export type CompleteCard = Pick<Product, "code" | "availableSizes"> & {
+  brand: string;
+  priceCents: number;
+};
+
+export type SavedPhoto = { photoPath: string; thumbnailPath: string };

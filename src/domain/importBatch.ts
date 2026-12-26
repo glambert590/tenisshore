@@ -3,7 +3,7 @@ import type { CardLabel } from "./cardLabels.ts";
 import { normalizeCode, parseCard, parsePrice } from "./catalog.ts";
 import { readCardSizes } from "./cardSizes.ts";
 import { proposeTable } from "./table.ts";
-import type { ImportDraft, OcrResult, Product } from "./types.ts";
+import type { CompleteCard, ImportDraft, OcrResult, Product } from "./types.ts";
 
 const brands = [
   "Nike", "Timberland", "Puma", "Vans", "Converse", "Balenciaga",
@@ -78,6 +78,7 @@ export interface ImageImportPorts {
   photoSignature?(uri: string): Promise<PhotoSignature>;
   referenceUri?(product: Product): string | null;
   applyVerifiedStock?(code: string, priceCents?: number, sizes?: number[], brand?: string): Promise<boolean>;
+  saveCompleteCard?(card: CompleteCard, uri: string, ocr: OcrResult): Promise<"created" | "updated">;
   discardImage?(uri: string): Promise<void>;
   makeId(): string;
   saveDraft(draft: ImportDraft): Promise<void>;
@@ -90,7 +91,7 @@ export async function pickAndImportImages(
   ports: ImageImportPorts,
   batchBrand = "",
   labels: readonly CardLabel[] = defaultCardLabels,
-): Promise<{ imported: number; updated: number; errors: string[]; notices: string[] }> {
+): Promise<{ imported: number; created: number; updated: number; errors: string[]; notices: string[] }> {
   const selected = await ports.pick({
     mediaTypes: ["images"],
     allowsMultipleSelection: true,
@@ -99,7 +100,7 @@ export async function pickAndImportImages(
     quality: 1,
   });
   if (selected.canceled || !selected.assets?.length)
-    return { imported: 0, updated: 0, errors: [], notices: [] };
+    return { imported: 0, created: 0, updated: 0, errors: [], notices: [] };
   const catalog = kind === "card" ? (await ports.listCatalog?.()) ?? [] : [];
   let references: { brand: string; signature: PhotoSignature }[] | undefined;
   async function matchingPhotoBrands(uri: string): Promise<string[]> {
@@ -119,6 +120,7 @@ export async function pickAndImportImages(
     return references.filter((ref) => samePhoto(signature, ref.signature)).map((ref) => ref.brand);
   }
   let imported = 0;
+  let created = 0;
   let updated = 0;
   const notices: string[] = [];
   const errors: string[] = [];
@@ -152,8 +154,19 @@ export async function pickAndImportImages(
         : undefined;
       if (multiple) notices.push(`Imagen ${index + 1}: hay varias fichas. Separa los recuadros en fotos distintas para importarlos.`);
       if (conflict) notices.push(`Imagen ${index + 1}: la marca del encabezado difiere de la marca del lote. Confírmala en revisión.`);
-      if (
-        brand && code && (legacy || header?.brand) &&
+      const trustedIdentity = !!(legacy || header?.brand || (header && chosenBrand));
+      if (brand && code && trustedIdentity && price !== undefined && availableSizes?.length && ports.saveCompleteCard) {
+        try {
+          const outcome = await ports.saveCompleteCard({ code, brand, priceCents: price, availableSizes }, imageUri, ocr);
+          if (outcome === "created") created++;
+          else updated++;
+          await ports.discardImage?.(imageUri).catch(() => undefined);
+          continue;
+        } catch {
+          notices.push(`Imagen ${index + 1}: no se pudo guardar automáticamente. La ficha quedó en revisión.`);
+        }
+      } else if (
+        brand && code && trustedIdentity &&
         (price !== undefined || availableSizes !== undefined) &&
         await ports.applyVerifiedStock?.(code, price, availableSizes, brand)
       ) {
@@ -190,5 +203,5 @@ export async function pickAndImportImages(
       );
     }
   }
-  return { imported, updated, errors, notices };
+  return { imported, created, updated, errors, notices };
 }

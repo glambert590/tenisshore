@@ -1,7 +1,9 @@
 import { requireOptionalNativeModule } from "expo-modules-core";
+import type { ImageSample } from "../../src/domain/cardCrop";
 import type { OcrResult } from "../../src/domain/types";
 
 export interface NativeApi {
+  sampleCardPhoto?(uri: string): Promise<ImageSample>;
   recognize(uri: string): Promise<OcrResult>;
   photoSignature(uri: string): Promise<{ aspect: number; pixels: number[] }>;
   validateImage(uri: string): Promise<void>;
