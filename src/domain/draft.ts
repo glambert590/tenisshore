@@ -45,3 +45,11 @@ export function recoverDraftMeasurements(draft: ImportDraft): ImportDraft {
   if (measurements?.sizeUnit !== "cm") return draft;
   return { ...draft, patch: { ...draft.patch, ...measurements } };
 }
+
+
+export function inheritConfirmedBrand(draft: ImportDraft, source: ImportDraft, brand: string): ImportDraft {
+  if (source.kind !== "card" || !source.splitProduct || draft.kind !== "card" ||
+      !draft.splitProduct || draft.id === source.id || draft.imageUri !== source.imageUri ||
+      draft.patch.brand?.trim()) return draft;
+  return { ...draft, patch: { ...draft.patch, brand } };
+}

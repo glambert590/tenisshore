@@ -57,8 +57,8 @@ export async function saveIndependentCards(
     : readGridCards(ocr, sample, labels) ?? readCompactSheet(ocr, sample)?.map((card) => ({ ...card, ocr }));
   if (!regions?.length) return;
   if (regions.every(({ patch }) => patch.priceCents == null) && !hasCompetingPrices(ocr)) {
-    const scanTop = Math.max(0.67, ...regions.map(({ bounds }) => bounds.bottom + 0.028));
-    if (scanTop < 0.88) {
+    const scanTop = Math.max(0.67, ...regions.map(({ bounds }) => bounds.bottom + 0.008));
+    if (scanTop < 0.94) {
       try {
         const badges = findPriceBadges(sample, scanTop);
         const candidateBounds = badges.length ? badges : [{ left: 0, top: scanTop, right: 1, bottom: 1 }];
