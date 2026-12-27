@@ -1,0 +1,104 @@
+import { cardSizeHeadings } from "./cardLabels.ts";
+import { cardPrices, parseCard } from "./catalog.ts";
+import type { ImageSample } from "./cardCrop.ts";
+import type { PhotoBounds } from "./splitCards.ts";
+import type { OcrResult, ProductPatch } from "./types.ts";
+
+const tagPattern = /^(\d{2})\s*[-–—]\s*(\d{2}(?:[.,]5)?)$/;
+
+export function readCompactSheet(ocr: OcrResult, sample: ImageSample) {
+  const { width, height, pixels } = sample;
+  if (width < 32 || height < 64 || pixels.length !== width * height) return;
+  const header = ocr.tokens.filter((token) => token.y < ocr.height * 0.14)
+    .sort((a, b) => a.y - b.y || a.x - b.x);
+  const text = header.map((token) => token.text).join(" ");
+  const { code } = parseCard(text);
+  if (!code || (text.normalize("NFD").replace(/\p{M}/gu, "").match(/\bCODIGO\b/gi) ?? []).length !== 1) return;
+  const joined = ocr.tokens.flatMap((left) => {
+    if (!/^\d{2}$/.test(left.text.trim()) || left.y < ocr.height * 0.12) return [];
+    const right = ocr.tokens.find((token) => /^\d{2}$/.test(token.text.trim()) &&
+      Math.abs(left.y - token.y) <= left.height * 0.35 &&
+      token.x > left.x + left.width && token.x - left.x - left.width <= left.height * 0.65);
+    return right ? [{ ...left, text: `${left.text.trim()}-${right.text.trim()}`, width: right.x + right.width - left.x }] : [];
+  });
+  const tags = [...ocr.tokens, ...joined].flatMap((token) => {
+    const match = token.text.trim().match(tagPattern);
+    if (!match || token.y < ocr.height * 0.12 || token.y > ocr.height * 0.88) return [];
+    return [{ variant: match[1], size: Number(match[2].replace(",", ".")),
+      x: (token.x + token.width / 2) * width / ocr.width,
+      y: (token.y + token.height / 2) * height / ocr.height }];
+  });
+  if (tags.length < 1 || tags.length > 12 ||
+      tags.some(({ size }) => size < 15 || size > 55) ||
+      new Set(tags.map(({ variant }) => variant)).size !== tags.length) return;
+
+  const regions = sheetPhotoRegions(sample);
+  const fullText = ocr.tokens.map((t) => t.text).join(" ");
+  const prices = cardPrices(fullText);
+  const priceMarks = ocr.tokens.filter((token) => /USD|\$/i.test(token.text));
+  const price = !/\bANTES\b/i.test(fullText) && prices.length === 1 && priceMarks.every((token) => token.y > ocr.height * 0.83) ? prices[0] : undefined;
+  if (regions.length !== tags.length) return;
+  const used = new Set<number>();
+  const cards: { patch: ProductPatch; bounds: PhotoBounds }[] = [];
+  for (const tag of tags) {
+    const candidates = regions.flatMap((box, index) => {
+      const gap = Math.max(box.top - tag.y, tag.y - box.bottom);
+      return tag.x >= box.left - 2 && tag.x <= box.right + 2 && gap >= -1.5 && gap <= height * 0.085 ? [index] : [];
+    });
+    if (candidates.length !== 1 || used.has(candidates[0])) return;
+    const index = candidates[0];
+    used.add(index);
+    const { left, right, top, bottom } = regions[index];
+    cards.push({
+      patch: { code, variant: tag.variant, availableSizes: [tag.size], ...(price !== undefined ? { priceCents: price } : {}) },
+      bounds: { left: left / width, right: right / width, top: top / height, bottom: bottom / height },
+    });
+  }
+  return cards;
+}
+
+export function sheetPhotoRegions(
+  { width, height, pixels }: ImageSample, photoLimit = 0.87, topLimit = 0.11, contrast = 33,
+) {
+  const rgb = (pixel: number) => [(pixel >>> 16) & 255, (pixel >>> 8) & 255, pixel & 255];
+  const background = [0, 1, 2].map((channel) => {
+    const values = Array.from({ length: Math.floor(height * photoLimit) }, (_, y) => rgb(pixels[y * width + 1])[channel]).sort((a, b) => a - b);
+    return values[Math.floor(values.length / 2)];
+  });
+  const foreground = pixels.map((pixel, i) => {
+    const y = i / width;
+    return y >= height * topLimit && y < height * photoLimit &&
+      rgb(pixel).some((value, channel) => Math.abs(value - background[channel]) > contrast);
+  });
+  const neighbors = (i: number) => [i, i % width > 0 ? i - 1 : -1,
+    i % width < width - 1 ? i + 1 : -1, i - width, i + width];
+  const grow = (mask: boolean[]) => mask.map((_, i) => neighbors(i).some((next) => mask[next]));
+  const shrink = (mask: boolean[]) => mask.map((_, i) => neighbors(i).every((next) => mask[next]));
+  const clean = width > 100 ? grow(grow(shrink(shrink(foreground)))) : foreground;
+  const mask = width > 100 ? shrink(shrink(grow(grow(clean)))) : shrink(grow(clean));
+  const regions: { left: number; top: number; right: number; bottom: number }[] = [];
+  for (let i = 0; i < mask.length; i++) {
+    if (!mask[i]) continue;
+    const queue = [i];
+    mask[i] = false;
+    let left = width, right = 0, top = height, bottom = 0;
+    for (let j = 0; j < queue.length; j++) {
+      const pixel = queue[j], x = pixel % width, y = Math.floor(pixel / width);
+      left = Math.min(left, x); right = Math.max(right, x + 1);
+      top = Math.min(top, y); bottom = Math.max(bottom, y + 1);
+      for (const next of [x > 0 ? pixel - 1 : -1, x + 1 < width ? pixel + 1 : -1, pixel - width, pixel + width]) {
+        if (!mask[next]) continue;
+        mask[next] = false; queue.push(next);
+      }
+    }
+    if (right - left >= width * 0.17 && bottom - top >= height * 0.085 &&
+        queue.length >= (right - left) * (bottom - top) * 0.28) regions.push({ left, right, top, bottom });
+  }
+  return regions;
+}
+
+export function hasCompactLabels(ocr: OcrResult): boolean {
+  return !cardSizeHeadings(ocr).length &&
+    ocr.tokens.some((token) => token.y < ocr.height * 0.14 && /^c[oó]digo\b/i.test(token.text.trim())) &&
+    ocr.tokens.some((token) => tagPattern.test(token.text.trim()));
+}

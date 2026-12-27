@@ -84,12 +84,12 @@ export class CatalogRepository {
     validateProduct(product);
     await this.db.run(
       "INSERT INTO products(code, payload) VALUES (?, ?) ON CONFLICT(code) DO UPDATE SET payload = excluded.payload",
-      [productKey(product.code, product.brand), JSON.stringify(product)],
+      [productKey(product.code, product.brand, product.variant), JSON.stringify(product)],
     );
   }
   save(product: Product, previousKey?: string): Promise<void> {
     return this.exclusive(() => this.transaction(async () => {
-      const key = productKey(product.code, product.brand);
+      const key = productKey(product.code, product.brand, product.variant);
       if (previousKey !== undefined && previousKey !== key) {
         const duplicate = await this.db.all("SELECT code FROM products WHERE code = ?", [key]);
         if (duplicate.length) throw new Error("Ya existe un producto con ese código y marca.");
@@ -119,8 +119,8 @@ export class CatalogRepository {
       [key, label, brand],
     ));
   }
-  deleteProduct(code: string, brand?: string | null): Promise<void> {
-    return this.deleteProducts([productKey(code, brand)]);
+  deleteProduct(code: string, brand?: string | null, variant?: string): Promise<void> {
+    return this.deleteProducts([productKey(code, brand, variant)]);
   }
   deleteProducts(keys: readonly string[]): Promise<void> {
     return this.exclusive(() => this.transaction(async () => {
@@ -188,6 +188,7 @@ export class CatalogRepository {
   saveCompleteCards(
     entries: readonly { card: CompleteCard; preparePhoto: () => Promise<SavedPhoto> }[],
     draft?: ImportDraft,
+    pending: readonly ImportDraft[] = [],
   ): Promise<("created" | "updated")[]> {
     return this.exclusive(async () => {
       const products: Product[] = [];
@@ -197,7 +198,7 @@ export class CatalogRepository {
         const code = normalizeCode(card.code);
         const brand = card.brand.trim();
         if (!brand || !card.availableSizes.length) throw new Error("La ficha automática necesita marca y tallas.");
-        const key = productKey(code, brand);
+        const key = productKey(code, brand, card.variant);
         if (keys.has(key)) throw new Error("La imagen tiene dos fichas con el mismo código y marca.");
         keys.add(key);
         const [row] = await this.db.all<{ payload: string }>("SELECT payload FROM products WHERE code = ?", [key]);
@@ -233,6 +234,8 @@ export class CatalogRepository {
           if (stored?.payload !== JSON.stringify(draft)) throw new Error("La ficha pendiente cambió durante la importación.");
         }
         for (const product of products) await this.put(product);
+        for (const item of pending) await this.db.run("INSERT INTO drafts(id, payload) VALUES (?, ?)",
+          [item.id, JSON.stringify(item)]);
         if (draft) await this.db.run("DELETE FROM drafts WHERE id = ?", [draft.id]);
       });
       return results;
@@ -248,8 +251,8 @@ export class CatalogRepository {
       const resolveBrand = (code: string, brand?: string | null) => {
         if (brand?.trim()) return brand.trim();
         const matches = [...new Map([
-          ...existing.filter((p) => p.code === code && p.brand).map((p) => [productKey(code, p.brand), p.brand] as const),
-          ...patches.filter((p) => normalizeCode(p.code) === code && p.brand).map((p) => [productKey(code, p.brand), p.brand] as const),
+          ...existing.filter((p) => p.code === code && p.brand && !p.variant).map((p) => [productKey(code, p.brand), p.brand] as const),
+          ...patches.filter((p) => normalizeCode(p.code) === code && p.brand && !p.variant).map((p) => [productKey(code, p.brand), p.brand] as const),
         ]).values()];
         if (matches.length > 1) throw new Error(`Selecciona la marca para el código ${code} en la tabla.`);
         return matches[0] ?? null;
@@ -264,7 +267,7 @@ export class CatalogRepository {
       const changes = new Map<string, ProductPatch>();
       for (const patch of patches) {
         const code = normalizeCode(patch.code),
-          identity = productKey(code, patch.brand), previous = changes.get(identity);
+          identity = productKey(code, patch.brand, patch.variant), previous = changes.get(identity);
         for (const key of [
           "priceCents",
           "photoPath",
@@ -289,7 +292,7 @@ export class CatalogRepository {
         changes.set(identity, { ...previous, ...patch, ...extras, code });
       }
       await this.transaction(async () => {
-        const products = new Map(existing.map((p) => [productKey(p.code, p.brand), p]));
+        const products = new Map(existing.map((p) => [productKey(p.code, p.brand, p.variant), p]));
         const rowGroups = new Map<string, AvailabilityRow[]>();
         for (const row of normalizedRows) {
           const key = productKey(row.code, row.brand);
@@ -302,13 +305,13 @@ export class CatalogRepository {
           const code = patch?.code ?? ownRows[0].code;
           const brand = patch?.brand ?? ownRows[0]?.brand ?? null;
           const legacyKey = productKey(code);
-          const legacy = key !== legacyKey && !keys.has(legacyKey) &&
+          const legacy = !patch?.variant && key !== legacyKey && !keys.has(legacyKey) &&
             [...keys].filter((candidate) => JSON.parse(candidate)[0] === code).length === 1 &&
             !existing.some((product) => product.code === code && product.brand)
             ? products.get(legacyKey) : undefined;
           let p = { ...(products.get(key) ?? legacy ?? blankProduct(code)), brand };
           if (legacy) await this.db.run("DELETE FROM products WHERE code = ?", [legacyKey]);
-          if (patch?.availableSizes && p.sizeUnit === "cm") {
+          if (patch?.availableSizes && p.sizeUnit === "cm" && patch.sizeUnit !== "cm") {
             throw new Error(`El código ${code} usa centímetros. Edita las medidas en la ficha del producto.`);
           }
           if (patch)

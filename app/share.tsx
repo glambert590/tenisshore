@@ -26,7 +26,7 @@ export default function ShareScreen() {
         .list()
         .then((products) => {
           const keys = new Set<string>(JSON.parse(codes ?? "[]"));
-          const result = shareBatches(products.filter((p) => keys.has(productKey(p.code, p.brand))));
+          const result = shareBatches(products.filter((p) => keys.has(productKey(p.code, p.brand, p.variant))));
           if (!active) return;
           setProducts(result.batches.flat());
           setExcluded(result.excluded);

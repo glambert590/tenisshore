@@ -11,19 +11,20 @@ export async function applyPendingCards(
   const candidates: { card: CompleteCard; draft: ImportDraft; key: string }[] = [];
   const revisions = new Map<string, Set<string>>();
   for (const draft of drafts) {
-    if (draft.kind !== "card" || hasMultipleCardHeadings(draft.ocr)) continue;
+    if (draft.kind !== "card" || (draft.splitProduct && !draft.reviewed) ||
+        (!draft.splitProduct && hasMultipleCardHeadings(draft.ocr))) continue;
     try {
-      const { code, brand, priceCents, availableSizes } = approveCardPatch(draft);
+      const { code, brand, priceCents, availableSizes, variant, sizeUnit } = approveCardPatch(draft);
       if (!brand || priceCents == null || !availableSizes?.length) continue;
       if (draft.priceText === undefined && !draft.reviewed) {
         const prices = cardPrices(draft.ocr.tokens.map((token) => token.text).join(" "));
         if (new Set(prices).size > 1) continue;
       }
-      const key = productKey(code, brand);
+      const key = productKey(code, brand, variant);
       const data = revisions.get(key) ?? new Set<string>();
-      data.add(JSON.stringify([priceCents, [...availableSizes].sort((a, b) => a - b)]));
+      data.add(JSON.stringify([priceCents, sizeUnit, [...availableSizes].sort((a, b) => a - b)]));
       revisions.set(key, data);
-      candidates.push({ card: { code, brand, priceCents, availableSizes }, draft, key });
+      candidates.push({ card: { code, brand, priceCents, availableSizes, variant, sizeUnit }, draft, key });
     } catch {
       // A field needs correction in the review screen.
     }

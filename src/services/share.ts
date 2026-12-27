@@ -1,6 +1,6 @@
 import Share, { Social } from "react-native-share";
 import { nativeApi } from "../../modules/tenisshore-native";
-import type { CatalogSharePhoto } from "../domain/catalog";
+import { displayCode, type CatalogSharePhoto } from "../domain/catalog";
 import { photoUri } from "./files";
 
 export async function prepareShare(photos: CatalogSharePhoto[]): Promise<string[]> {
@@ -12,7 +12,7 @@ export async function prepareShare(photos: CatalogSharePhoto[]): Promise<string[
       await nativeApi().renderCard(
         photoUri(path)!,
         p.brand,
-        p.code,
+        displayCode(p),
         (p.priceCents / 100).toFixed(2),
         p.availableSizes.join(" · ") + (p.sizeUnit === "cm" ? " cm" : ""),
       ),

@@ -88,8 +88,8 @@ export default function CatalogScreen() {
     ...new Set(products.map((p) => p.brand).filter((b): b is string => !!b)),
   ].sort();
   const selectedCodes = visible
-    .filter((p) => selected.has(productKey(p.code, p.brand)))
-    .map((p) => productKey(p.code, p.brand));
+    .filter((p) => selected.has(productKey(p.code, p.brand, p.variant)))
+    .map((p) => productKey(p.code, p.brand, p.variant));
   const allSelected =
     visible.length > 0 && selectedCodes.length === visible.length;
   const activeFilters = [size.trim() && `Talla ${size.trim()}`, brand].filter(Boolean);
@@ -116,7 +116,7 @@ export default function CatalogScreen() {
       if (!(await confirm("Eliminar productos", `¿Estás seguro de que quieres eliminar ${keys.length} ${keys.length === 1 ? "producto" : "productos"} del catálogo?`))) return;
       await repo.deleteProducts(keys);
       const deleted = new Set(keys);
-      setProducts((old) => old.filter((product) => !deleted.has(productKey(product.code, product.brand))));
+      setProducts((old) => old.filter((product) => !deleted.has(productKey(product.code, product.brand, product.variant))));
       leaveSelection();
     } catch (error) {
       reportError(error);
@@ -141,7 +141,7 @@ export default function CatalogScreen() {
         key={columns}
         numColumns={columns}
         data={visible}
-        keyExtractor={(p) => productKey(p.code, p.brand)}
+        keyExtractor={(p) => productKey(p.code, p.brand, p.variant)}
         style={{ flex: 1 }}
         contentContainerStyle={home.list}
         columnWrapperStyle={columns > 1 ? { gap: 12 } : undefined}
@@ -249,7 +249,7 @@ export default function CatalogScreen() {
                     setSelected(
                       allSelected
                         ? new Set()
-                        : new Set(visible.map((p) => productKey(p.code, p.brand))),
+                        : new Set(visible.map((p) => productKey(p.code, p.brand, p.variant))),
                     )
                   }
                   style={home.textTarget}
@@ -280,10 +280,10 @@ export default function CatalogScreen() {
           <CatalogCard
             product={item}
             selecting={selecting}
-            selected={selected.has(productKey(item.code, item.brand))}
+            selected={selected.has(productKey(item.code, item.brand, item.variant))}
             width={cardWidth}
             onOpen={() => {
-              const key = productKey(item.code, item.brand);
+              const key = productKey(item.code, item.brand, item.variant);
               if (selecting) {
                 if (!deleting) toggle(key);
               } else {
@@ -292,9 +292,9 @@ export default function CatalogScreen() {
             }}
             onLongPress={() => {
               setSelecting(true);
-              setSelected(new Set([productKey(item.code, item.brand)]));
+              setSelected(new Set([productKey(item.code, item.brand, item.variant)]));
             }}
-            onShare={() => share([productKey(item.code, item.brand)])}
+            onShare={() => share([productKey(item.code, item.brand, item.variant)])}
           />
         )}
       />
