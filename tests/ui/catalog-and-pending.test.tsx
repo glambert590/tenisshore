@@ -10,7 +10,7 @@ import { AccessibilityInfo, Alert } from "react-native";
 import { router } from "expo-router";
 import CatalogScreen from "../../app/index";
 import ImportsScreen from "../../app/imports";
-import type { Product, ImportDraft } from "../../src/domain/types";
+import type { AvailabilityRow, Product, ProductPatch, ImportDraft } from "../../src/domain/types";
 
 const mockRepo = {
   list: jest.fn<() => Promise<Product[]>>(),
@@ -18,6 +18,7 @@ const mockRepo = {
   listCardLabels: jest.fn<() => Promise<{ label: string; brand: string }[]>>(),
   deleteDrafts: jest.fn<(ids: string[]) => Promise<void>>(),
   deleteProducts: jest.fn<(keys: string[]) => Promise<void>>(),
+  applyImport: jest.fn<(patches: ProductPatch[], rows: AvailabilityRow[], ids: string[]) => Promise<void>>(),
   saveDraft: jest.fn<(value: ImportDraft) => Promise<void>>(),
 };
 const mockRecognize = jest.fn();
@@ -88,6 +89,7 @@ beforeEach(() => {
     { ...product, code: "64.10", brand: "Adidas", availableSizes: [36] },
   ]);
   mockRepo.listDrafts.mockResolvedValue([draft]);
+  mockRepo.applyImport.mockResolvedValue(undefined);
   mockRepo.listCardLabels.mockResolvedValue([]);
   mockPick.mockResolvedValue({ canceled: true, assets: null });
 });
@@ -237,4 +239,39 @@ test("an independent pending product shows its crop and can open the complete so
   expect(screen.getByLabelText("Subcódigo")).toBeTruthy();
   await fireEventAsync.press(screen.getByRole("button", { name: "Ver imagen completa" }));
   expect(screen.getByLabelText("Foto 1 de 1")).toBeTruthy();
+});
+
+test("an inline review saves only the selected ficha and collapses after success", async () => {
+  const complete = { ...draft, patch: { code: "67.1", brand: "Nike", priceCents: 2500,
+    availableSizes: [39], photoPath: "photos/crop.jpg" } };
+  mockRepo.listDrafts.mockResolvedValue([complete, { ...draft, id: "next", patch: { code: "67.2" } }]);
+  const view = await renderAsync(<ImportsScreen />);
+  await fireEventAsync.press(await screen.findByRole("button", { name: /67.1 pendiente/ }));
+  const tree = JSON.stringify(view.toJSON());
+  expect(tree.indexOf("67.1 pendiente")).toBeLessThan(tree.indexOf("Código de la ficha"));
+  expect(tree.indexOf("Confirmar revisión de ficha")).toBeLessThan(tree.indexOf("67.2 pendiente"));
+  await fireEventAsync.press(screen.getByRole("button", { name: "Confirmar revisión de ficha" }));
+  expect(mockRepo.applyImport).toHaveBeenCalledWith([{ ...complete.patch, verified: true }], [], [complete.id]);
+  expect(screen.queryByLabelText("Código de la ficha")).toBeNull();
+  expect(screen.queryByText(/67.1 pendiente/)).toBeNull();
+  expect(screen.getByText(/67.2 pendiente/)).toBeTruthy();
+  expect(screen.getByText("Ficha 67.1 guardada en el catálogo.")).toBeTruthy();
+});
+
+test("keeps the inline editor and draft open when saving fails", async () => {
+  const dialog = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  mockRepo.applyImport.mockRejectedValueOnce(new Error("No se pudo guardar"));
+  mockRepo.listDrafts.mockResolvedValue([{ ...draft, patch: {
+    code: "67.1", brand: "Nike", priceCents: 2500, availableSizes: [39], photoPath: "photos/crop.jpg",
+  } }]);
+  try {
+    await renderAsync(<ImportsScreen />);
+    await fireEventAsync.press(await screen.findByRole("button", { name: /67.1 pendiente/ }));
+    await fireEventAsync.press(screen.getByRole("button", { name: "Confirmar revisión de ficha" }));
+    expect(dialog).toHaveBeenCalled();
+    expect(screen.getByLabelText("Código de la ficha")).toBeTruthy();
+    expect(screen.getByText(/67.1 pendiente/)).toBeTruthy();
+  } finally {
+    dialog.mockRestore();
+  }
 });
