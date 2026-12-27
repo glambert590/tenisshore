@@ -83,6 +83,20 @@ class TenisshoreModule : Module() {
     } finally { source.recycle() }
   }
 
+  private fun recognizeBitmap(source: Bitmap, promise: Promise) {
+    val start = SystemClock.elapsedRealtime()
+    val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    recognizer.process(InputImage.fromBitmap(source, 0))
+      .addOnSuccessListener { result ->
+        val tokens = result.textBlocks.flatMap { block -> block.lines.flatMap { line -> line.elements.mapNotNull { element ->
+          element.boundingBox?.let { box -> mapOf("text" to element.text, "x" to box.left, "y" to box.top, "width" to box.width(), "height" to box.height()) }
+        } } }
+        promise.resolve(mapOf("width" to source.width, "height" to source.height, "tokens" to tokens, "elapsedMs" to SystemClock.elapsedRealtime() - start))
+      }
+      .addOnFailureListener { error -> promise.reject("OCR_FAILED", error.message, error) }
+      .addOnCompleteListener { source.recycle(); recognizer.close() }
+  }
+
   override fun definition() = ModuleDefinition {
     Name("TenisshoreNative")
 
@@ -152,18 +166,30 @@ class TenisshoreModule : Module() {
     }
 
     AsyncFunction("recognize") { uri: String, promise: Promise ->
-      val start = SystemClock.elapsedRealtime()
-      val source = bitmap(uri)
-      val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-      recognizer.process(InputImage.fromBitmap(source, 0))
-        .addOnSuccessListener { result ->
-          val tokens = result.textBlocks.flatMap { block -> block.lines.flatMap { line -> line.elements.mapNotNull { element ->
-            element.boundingBox?.let { box -> mapOf("text" to element.text, "x" to box.left, "y" to box.top, "width" to box.width(), "height" to box.height()) }
-          } } }
-          promise.resolve(mapOf("width" to source.width, "height" to source.height, "tokens" to tokens, "elapsedMs" to SystemClock.elapsedRealtime() - start))
+      recognizeBitmap(bitmap(uri), promise)
+    }
+
+    AsyncFunction("recognizePriceFooter") { uri: String, bounds: List<Double>, promise: Promise ->
+      require(bounds.size == 4 && bounds.all { it.isFinite() && it in 0.0..1.0 })
+      val original = bitmap(uri, 2000)
+      val target = try {
+        val x = (original.width * bounds[0]).toInt()
+        val y = (original.height * bounds[1]).toInt()
+        val width = (original.width * bounds[2]).toInt() - x
+        val height = (original.height * bounds[3]).toInt() - y
+        require(width > 0 && height > 0)
+        val pixels = IntArray(width * height)
+        original.getPixels(pixels, 0, width, x, y, width, height)
+        for (i in pixels.indices) {
+          val rgb = pixels[i]
+          val luma = (77 * Color.red(rgb) + 150 * Color.green(rgb) + 29 * Color.blue(rgb)) / 256
+          // White lettering becomes dark. The brown badge becomes a light background.
+          val tone = ((225 - luma) * 3).coerceIn(0, 255)
+          pixels[i] = Color.rgb(tone, tone, tone)
         }
-        .addOnFailureListener { error -> promise.reject("OCR_FAILED", error.message, error) }
-        .addOnCompleteListener { source.recycle(); recognizer.close() }
+        Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+      } finally { original.recycle() }
+      recognizeBitmap(target, promise)
     }
 
     // Coordinates are normalized, clockwise: top-left, top-right, bottom-right, bottom-left.
