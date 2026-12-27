@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defaultCardLabels, hasMultipleCardHeadings } from "../src/domain/cardLabels.ts";
 import { blankProduct, filterProducts } from "../src/domain/catalog.ts";
-import { findSplitPhotoBounds, readSharedPriceCards } from "../src/domain/splitCards.ts";
+import { readCompactSheet } from "../src/domain/compactCards.ts";
+import { findSplitPhotoBounds, readProductColumns, readSharedPriceCards } from "../src/domain/splitCards.ts";
 import type { OcrToken } from "../src/domain/types.ts";
 
 const t = (text: string, x: number, y: number, width: number, height = 29): OcrToken =>
@@ -73,4 +74,34 @@ test("centimeters are shown as measurements and do not match a numeric shoe-size
   };
   assert.deepEqual(filterProducts([product], { size: 20 }), []);
   assert.deepEqual(filterProducts([product], { brand: "Niños" }), [product]);
+});
+
+test("a legacy split keeps the independently read measurements and leaves the brand and price blank", () => {
+  const tokens = ocr.tokens
+    .filter((token) => token.text !== "25USD")
+    .map((token) => token.text === "NIÑOS" ? { ...token, text: "CÓDIGO" } : token);
+  const result = readProductColumns({ ...ocr, tokens }, defaultCardLabels);
+  assert.deepEqual(result?.cards.map(({ patch }) => patch), [
+    { code: "11", availableSizes: [19.5, 20], sizeUnit: "cm" },
+    { code: "12", availableSizes: [19.5, 20.5], sizeUnit: "cm" },
+  ]);
+});
+
+test("a compact sheet keeps subcodes with leading zeros and associates different sizes", () => {
+  const width = 64;
+  const height = 160;
+  const sample = { width, height, pixels: Array.from({ length: width * height }, (_, i) => {
+    const x = i % width, y = Math.floor(i / width);
+    return (x >= 6 && x < 27 && y >= 44 && y < 70) ||
+      (x >= 35 && x < 57 && y >= 80 && y < 110) ? 0x555577 : 0xece6dd;
+  }) };
+  const input = { width: 640, height: 1600, elapsedMs: 1, tokens: [
+    t("CÓDIGO 69", 250, 60, 150), t("01-40", 150, 385, 45), t("02-36", 415, 1130, 45),
+  ] };
+  const cards = readCompactSheet(input, sample);
+  assert.deepEqual(cards?.map(({ patch }) => patch), [
+    { code: "69", variant: "01", availableSizes: [40] },
+    { code: "69", variant: "02", availableSizes: [36] },
+  ]);
+  assert.ok(cards && cards[0].bounds.right < cards[1].bounds.left);
 });

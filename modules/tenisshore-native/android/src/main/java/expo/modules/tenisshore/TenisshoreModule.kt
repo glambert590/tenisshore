@@ -71,6 +71,18 @@ class TenisshoreModule : Module() {
     return file
   }
 
+  private fun samplePhoto(uri: String, width: Int, height: Int, edge: Int): Map<String, Any> {
+    val source = bitmap(uri, edge)
+    try {
+      val sample = Bitmap.createScaledBitmap(source, width, height, true)
+      try {
+        val pixels = IntArray(width * height)
+        sample.getPixels(pixels, 0, width, 0, 0, width, height)
+        return mapOf("width" to width, "height" to height, "pixels" to pixels.toList())
+      } finally { if (sample !== source) sample.recycle() }
+    } finally { source.recycle() }
+  }
+
   override fun definition() = ModuleDefinition {
     Name("TenisshoreNative")
 
@@ -127,17 +139,8 @@ class TenisshoreModule : Module() {
       } finally { source.recycle() }
     }
 
-    AsyncFunction("sampleCardPhoto") { uri: String ->
-      val source = bitmap(uri, 320)
-      try {
-        val sample = Bitmap.createScaledBitmap(source, 64, 160, true)
-        try {
-          val pixels = IntArray(sample.width * sample.height)
-          sample.getPixels(pixels, 0, sample.width, 0, 0, sample.width, sample.height)
-          mapOf("width" to sample.width, "height" to sample.height, "pixels" to pixels.toList())
-        } finally { if (sample !== source) sample.recycle() }
-      } finally { source.recycle() }
-    }
+    AsyncFunction("sampleCardPhoto") { uri: String -> samplePhoto(uri, 64, 160, 320) }
+    AsyncFunction("sampleProductSheet") { uri: String -> samplePhoto(uri, 240, 320, 600) }
 
     AsyncFunction("validateImage") { uri: String ->
       val file = localFile(uri)

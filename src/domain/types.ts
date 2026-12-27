@@ -1,5 +1,6 @@
 export interface Product {
   code: string;
+  variant?: string;
   brand: string | null;
   priceCents: number | null;
   photoPath: string | null;
@@ -48,6 +49,8 @@ export interface TableProposal {
 }
 export interface ProductPatch {
   code: string;
+  variant?: string;
+  sizeUnit?: "cm";
   brand?: string | null;
   priceCents?: number | null;
   availableSizes?: number[];
@@ -68,13 +71,14 @@ export interface ImportDraft {
   priceText?: string;
   sizeText?: string;
   reviewed: boolean;
+  splitProduct?: boolean;
 }
 export interface BackupManifest {
   version: 1 | 2;
   products: Product[];
 }
 
-export type CompleteCard = Pick<Product, "code" | "availableSizes" | "sizeUnit"> & {
+export type CompleteCard = Pick<Product, "code" | "variant" | "availableSizes" | "sizeUnit"> & {
   brand: string;
   priceCents: number;
 };

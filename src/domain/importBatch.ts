@@ -1,3 +1,4 @@
+import { hasCompactLabels } from "./compactCards.ts";
 import { readSharedPriceCards } from "./splitCards.ts";
 import { hasMultipleCardHeadings, defaultCardLabels, readCardLabel } from "./cardLabels.ts";
 import type { CardLabel } from "./cardLabels.ts";
@@ -81,6 +82,9 @@ export interface ImageImportPorts {
   applyVerifiedStock?(code: string, priceCents?: number, sizes?: number[], brand?: string): Promise<boolean>;
   saveCompleteCard?(card: CompleteCard, uri: string, ocr: OcrResult): Promise<"created" | "updated">;
   saveSplitCards?(uri: string, plan: NonNullable<ReturnType<typeof readSharedPriceCards>>): Promise<("created" | "updated")[] | undefined>;
+  saveIndependentCards?(uri: string, ocr: OcrResult, labels: readonly CardLabel[]): Promise<{
+    outcomes: ("created" | "updated")[]; drafts: ImportDraft[];
+  } | undefined>;
   discardImage?(uri: string): Promise<void>;
   makeId(): string;
   saveDraft(draft: ImportDraft): Promise<void>;
@@ -142,7 +146,22 @@ export async function pickAndImportImages(
       const explicitCode = normalized.match(/\bCODIGO\s*[:#-]?\s*([\w]+(?:[.,][\w]+)*)(?=\s|$)/i);
       const prices = cardPrices(normalized);
       const price = prices.length && prices.every((n) => n === prices[0]) ? prices[0] : undefined;
-      const multiple = kind === "card" && hasMultipleCardHeadings(ocr);
+      const multiple = kind === "card" && (hasMultipleCardHeadings(ocr) || hasCompactLabels(ocr));
+      if (multiple && ports.saveIndependentCards) {
+        try {
+          const result = await ports.saveIndependentCards(imageUri, ocr, labels);
+          if (result) {
+            created += result.outcomes.filter((outcome) => outcome === "created").length;
+            updated += result.outcomes.filter((outcome) => outcome === "updated").length;
+            imported += result.drafts.length;
+            for (const draft of result.drafts) ports.onDraft(draft);
+            if (!result.drafts.length) await ports.discardImage?.(imageUri).catch(() => undefined);
+            continue;
+          }
+        } catch {
+          // Keep the original available for review if the group could not be saved.
+        }
+      }
       if (multiple && ports.saveSplitCards) {
         try {
           const plan = readSharedPriceCards(ocr, labels);

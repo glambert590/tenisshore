@@ -225,3 +225,16 @@ test("discarding all pending cards preserves pending tables", async () => {
     dialog.mockRestore();
   }
 });
+
+test("an independent pending product shows its crop and can open the complete source", async () => {
+  mockRepo.listDrafts.mockResolvedValue([{
+    ...draft, splitProduct: true,
+    patch: { ...draft.patch, variant: "01", photoPath: "photos/crop.jpg" },
+  }]);
+  await renderAsync(<ImportsScreen />);
+  await fireEventAsync.press(await screen.findByRole("button", { name: /67.1 · 01 pendiente/ }));
+  expect(screen.getByLabelText("Foto recortada para el catálogo")).toBeTruthy();
+  expect(screen.getByLabelText("Subcódigo")).toBeTruthy();
+  await fireEventAsync.press(screen.getByRole("button", { name: "Ver imagen completa" }));
+  expect(screen.getByLabelText("Foto 1 de 1")).toBeTruthy();
+});

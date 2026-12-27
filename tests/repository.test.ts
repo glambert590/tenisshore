@@ -303,3 +303,26 @@ test("startup applies complete pending cards once and retains multi-product, con
   assert.deepEqual(await applyPendingCards(await repo.listDrafts(), save, () => {}), { applied: 0, failed: 1 });
   assert.equal((await repo.list()).length, 2);
 });
+
+test("mixed split import retains its shared source and refreshes only the exact variant", async () => {
+  const repo = setup();
+  await repo.init();
+  const imageUri = "file:///imports/original.jpg";
+  const draft: ImportDraft = {
+    id: "part-02", kind: "card", splitProduct: true, imageUri,
+    ocr: { width: 800, height: 1000, elapsedMs: 0, tokens: [] },
+    columns: [], rows: [], cells: [], reviewed: false,
+    patch: { code: "69", variant: "02", availableSizes: [37], photoPath: "photos/part-02.jpg" },
+  };
+  const first = { code: "69", variant: "01", brand: "Nike", priceCents: 2500, availableSizes: [40] };
+  const second = { ...first, variant: "03", availableSizes: [41] };
+  const preparePhoto = async () => ({ photoPath: "photos/file.jpg", thumbnailPath: "photos/thumb.jpg" });
+  await repo.saveCompleteCards([{ card: first, preparePhoto }, { card: second, preparePhoto }], undefined, [draft]);
+  assert.deepEqual(await repo.listDrafts(), [draft]);
+  await repo.saveCompleteCard({ ...first, availableSizes: [39] }, preparePhoto);
+  assert.deepEqual((await repo.list()).map(({ variant, availableSizes }) => [variant, availableSizes]), [
+    ["01", [39]], ["03", [41]],
+  ]);
+  await repo.deleteProduct("69", "Nike", "01");
+  assert.deepEqual((await repo.list()).map((p) => p.variant), ["03"]);
+});

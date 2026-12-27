@@ -6,9 +6,10 @@ import { uuid } from "expo-modules-core";
 import { nativeApi } from "../modules/tenisshore-native";
 import { useCatalog } from "../src/data/context";
 import type { ImportDraft, ProductPatch } from "../src/domain/types";
-import { saveCardPhoto, saveImportedCard, saveSplitCards } from "../src/services/cardPhotos";
+import { saveCardPhoto, saveImportedCard, saveIndependentCards } from "../src/services/cardPhotos";
+import { hasCompactLabels } from "../src/domain/compactCards";
 import { hasMultipleCardHeadings } from "../src/domain/cardLabels";
-import { normalizeCode } from "../src/domain/catalog";
+import { displayCode, normalizeCode } from "../src/domain/catalog";
 import { pickAndImportImages } from "../src/domain/importBatch";
 import {
   approveCardPatch,
@@ -17,6 +18,7 @@ import {
   editDraftBrand,
 } from "../src/domain/draft";
 import { keepImage, photoUri, removeFile, savePhoto } from "../src/services/files";
+import { PhotoViewer } from "../src/components/PhotoViewer";
 import { ImageCropper } from "../src/components/ImageCropper";
 import { TableEditor } from "../src/components/TableEditor";
 import {
@@ -41,6 +43,7 @@ export default function ImportsScreen() {
   const [busy, setBusy] = useState(false),
     [progress, setProgress] = useState(""),
     [crop, setCrop] = useState(false);
+  const [originalUri, setOriginalUri] = useState<string | null>(null);
   const [knownBrands, setKnownBrands] = useState<string[]>([]);
   const pendingCards = drafts.filter((draft) => draft.kind === "card");
   const active = drafts.find((d) => d.id === activeId);
@@ -62,7 +65,7 @@ export default function ImportsScreen() {
           referenceUri: (product) => photoUri(product.thumbnailPath ?? product.photoPath),
           applyVerifiedStock: (code, price, sizes, brand) => repo.applyVerifiedCardStock(code, price, sizes, brand),
           saveCompleteCard: (card, uri, ocr) => saveImportedCard(repo, card, uri, ocr),
-          saveSplitCards: (uri, plan) => saveSplitCards(repo, uri, plan),
+          saveIndependentCards: (uri, ocr, labels) => saveIndependentCards(repo, uri, ocr, labels, () => uuid.v4()),
           discardImage: removeFile,
           makeId: () => uuid.v4(),
           saveDraft: (draft) => repo.saveDraft(draft),
@@ -79,7 +82,7 @@ export default function ImportsScreen() {
             [
               created ? `Productos nuevos guardados automáticamente: ${created}.` : "",
               updated ? `Productos actualizados automáticamente: ${updated}.` : "",
-              imported ? `Imágenes pendientes de revisión: ${imported}.` : "",
+              imported ? `Fichas pendientes de revisión: ${imported}.` : "",
               ...notices,
               ...errors,
             ].filter(Boolean).join("\n"),
@@ -242,7 +245,7 @@ export default function ImportsScreen() {
       {drafts.map((draft, i) => (
         <View key={draft.id} style={[styles.card, styles.row]}>
           <Button
-            title={`${i + 1}. ${draft.kind === "table" ? "Tabla" : draft.patch.code || "Ficha"} ${draft.reviewed ? "✓" : "pendiente"}`}
+            title={`${i + 1}. ${draft.kind === "table" ? "Tabla" : draft.patch.code ? displayCode(draft.patch) : "Ficha"} ${draft.reviewed ? "✓" : "pendiente"}`}
             secondary={activeId !== draft.id}
             onPress={() => {
               setActiveId(draft.id);
@@ -263,23 +266,27 @@ export default function ImportsScreen() {
           <Text style={styles.label}>
             {active.kind === "table" ? "Revisar tabla" : "Revisar ficha"}
           </Text>
-          <Image
-            source={{ uri: active.imageUri }}
-            style={{
-              width: "100%",
-              aspectRatio: active.ocr.width / Math.max(1, active.ocr.height),
-            }}
-            resizeMode="contain"
-            accessibilityLabel="Imagen original de la importación"
-          />
+          {active.splitProduct ? (
+            <Button title="Ver imagen completa" secondary onPress={() => setOriginalUri(active.imageUri)} />
+          ) : (
+            <Image
+              source={{ uri: active.imageUri }}
+              style={{
+                width: "100%",
+                aspectRatio: active.ocr.width / Math.max(1, active.ocr.height),
+              }}
+              resizeMode="contain"
+              accessibilityLabel="Imagen original de la importación"
+            />
+          )}
           <Text style={styles.note}>
             OCR: {active.ocr.elapsedMs} ms · {active.ocr.tokens.length}{" "}
             fragmentos · {active.ocr.width}×{active.ocr.height}. La lectura aún
             requiere revisión.
           </Text>
-          {active.kind === "card" && hasMultipleCardHeadings(active.ocr) && (
+          {active.kind === "card" && !active.splitProduct && (hasMultipleCardHeadings(active.ocr) || hasCompactLabels(active.ocr)) && (
             <Text style={styles.note}>
-              La foto tiene varias fichas. Separa los recuadros en fotos individuales para importarlos automáticamente.
+              La app no pudo separar todos los productos con seguridad. Consulta la imagen completa antes de guardar.
             </Text>
           )}
           {active.kind === "card" && (
@@ -330,6 +337,7 @@ export default function ImportsScreen() {
             ))}
         </View>
       )}
+      {originalUri && <PhotoViewer uris={[originalUri]} initialIndex={0} onClose={() => setOriginalUri(null)} />}
       <Button
         title={
           busy
@@ -358,6 +366,9 @@ function CardEditor({
     setBusy(true);
     try {
       const patch = approveCardPatch(draft);
+      if (draft.splitProduct && (patch.priceCents == null || !patch.availableSizes?.length)) {
+        throw new Error("Confirma el precio y las tallas antes de aplicar esta ficha.");
+      }
       const photo = draft.patch.photoPath
         ? {}
         : await saveCardPhoto(draft.imageUri, draft.ocr);
@@ -382,6 +393,10 @@ function CardEditor({
         }
         editable={!busy}
       />
+      {draft.patch.variant !== undefined && (
+        <Field label="Subcódigo" value={draft.patch.variant} editable={!busy}
+          onChangeText={(variant) => onChange({ ...draft, patch: { ...draft.patch, variant }, reviewed: false })} />
+      )}
       <Field
         label="Marca (obligatoria)"
         value={draft.patch.brand ?? ""}
@@ -404,7 +419,7 @@ function CardEditor({
         editable={!busy}
       />
       <Field
-        label="Tallas disponibles (vacío conserva las existentes)"
+        label={draft.patch.sizeUnit === "cm" ? "Medidas de plantilla en cm" : "Tallas disponibles (vacío conserva las existentes)"}
         value={draft.sizeText ?? draft.patch.availableSizes?.join(" ") ?? ""}
         onChangeText={(sizeText) => onChange({ ...draft, sizeText, reviewed: false })}
         editable={!busy}
