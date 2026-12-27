@@ -1,15 +1,15 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Alert, Image, Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import * as Picker from "expo-image-picker";
 import { uuid } from "expo-modules-core";
 import { nativeApi } from "../modules/tenisshore-native";
 import { useCatalog } from "../src/data/context";
-import type { ImportDraft, ProductPatch } from "../src/domain/types";
+import type { ImportDraft, SavedPhoto } from "../src/domain/types";
 import { saveCardPhoto, saveImportedCard, saveIndependentCards } from "../src/services/cardPhotos";
 import { hasCompactLabels } from "../src/domain/compactCards";
 import { hasMultipleCardHeadings } from "../src/domain/cardLabels";
-import { displayCode, normalizeCode } from "../src/domain/catalog";
+import { displayCode } from "../src/domain/catalog";
 import { pickAndImportImages } from "../src/domain/importBatch";
 import {
   approveCardPatch,
@@ -45,6 +45,9 @@ export default function ImportsScreen() {
     [crop, setCrop] = useState(false);
   const [originalUri, setOriginalUri] = useState<string | null>(null);
   const [knownBrands, setKnownBrands] = useState<string[]>([]);
+  const confirming = useRef(false);
+  const [confirmation, setConfirmation] = useState("");
+  const readyTables = drafts.filter((draft) => draft.kind === "table" && draft.reviewed);
   const pendingCards = drafts.filter((draft) => draft.kind === "card");
   const active = drafts.find((d) => d.id === activeId);
   function update(draft: ImportDraft) {
@@ -172,37 +175,47 @@ export default function ImportsScreen() {
       setBusy(false);
     }
   }
-  async function apply() {
+  async function confirmCard(draft: ImportDraft) {
+    if (busy || confirming.current) return;
+    confirming.current = true;
+    setBusy(true);
+    setConfirmation("");
+    let photo: SavedPhoto | undefined;
+    try {
+      const patch = approveCardPatch(draft);
+      if (draft.splitProduct && (patch.priceCents == null || !patch.availableSizes?.length)) {
+        throw new Error("Confirma el precio y las tallas antes de aplicar esta ficha.");
+      }
+      if (!patch.photoPath) photo = await saveCardPhoto(draft.imageUri, draft.ocr);
+      await repo.applyImport([{ ...patch, ...photo, verified: true }], [], [draft.id]);
+      setDrafts((old) => old.filter((item) => item.id !== draft.id));
+      setActiveId(null);
+      setCrop(false);
+      setKnownBrands((old) => [...new Set([...old, patch.brand!])].sort());
+      setConfirmation(`Ficha ${displayCode(patch)} guardada en el catálogo.`);
+    } catch (error) {
+      if (photo) {
+        await Promise.allSettled([photo.photoPath, photo.thumbnailPath].map((path) => removeFile(photoUri(path)!)));
+      }
+      reportError(error);
+    } finally {
+      confirming.current = false;
+      setBusy(false);
+    }
+  }
+  async function applyTables() {
     setBusy(true);
     try {
-      const ready = drafts.filter((d) => d.reviewed);
-      if (!ready.length)
-        throw new Error("Confirma primero la revisión de al menos una imagen.");
-      const patches: ProductPatch[] = ready
-        .filter((d) => d.kind === "card")
-        .map((d) => ({ ...d.patch, code: normalizeCode(d.patch.code), verified: true }));
-      if (patches.some((p) => !p.brand?.trim())) throw new Error("Confirma la marca de cada ficha antes de aplicarla.");
-      const cells = ready
-        .filter((d) => d.kind === "table")
-        .flatMap((d) => d.cells);
-      if (
-        !(await confirm(
-          "Aplicar importación revisada",
-          `${ready.length} imágenes revisadas. ${cells.filter((c) => c.mark === "empty").length} celdas confirmadas vacías quitarán esas tallas. Los demás productos y filas se conservan.`,
-        ))
-      )
-        return;
-      await repo.applyImport(
-        patches,
-        cells,
-        ready.map((d) => d.id),
-      );
-      setDrafts((old) => old.filter((d) => !ready.some((r) => r.id === d.id)));
-      setActiveId(null);
-      Alert.alert(
-        "Catálogo actualizado",
-        "Se aplicaron todos los cambios confirmados.",
-      );
+      const cells = readyTables.flatMap((draft) => draft.cells);
+      if (!(await confirm(
+        "Aplicar tablas revisadas",
+        `${readyTables.length} tablas revisadas. ${cells.filter((c) => c.mark === "empty").length} celdas confirmadas vacías quitarán esas tallas. Los demás productos y filas se conservan.`,
+      ))) return;
+      const ids = readyTables.map((draft) => draft.id);
+      await repo.applyImport([], cells, ids);
+      setDrafts((old) => old.filter((draft) => !ids.includes(draft.id)));
+      if (activeId && ids.includes(activeId)) setActiveId(null);
+      Alert.alert("Catálogo actualizado", "Se aplicaron todos los cambios confirmados.");
     } catch (error) {
       reportError(error);
     } finally {
@@ -242,111 +255,101 @@ export default function ImportsScreen() {
           )}
         </View>
       )}
+      {!!confirmation && (
+        <Text accessibilityLiveRegion="polite" style={styles.note}>{confirmation}</Text>
+      )}
       {drafts.map((draft, i) => (
-        <View key={draft.id} style={[styles.card, styles.row]}>
-          <Button
-            title={`${i + 1}. ${draft.kind === "table" ? "Tabla" : draft.patch.code ? displayCode(draft.patch) : "Ficha"} ${draft.reviewed ? "✓" : "pendiente"}`}
-            secondary={activeId !== draft.id}
-            onPress={() => {
-              setActiveId(draft.id);
-              setCrop(false);
-            }}
-            disabled={busy}
-          />
-          <Button
-            title="Descartar"
-            destructive
-            onPress={() => discard([draft.id])}
-            disabled={busy}
-          />
-        </View>
-      ))}
-      {active && (
-        <View style={styles.card} key={active.id}>
-          <Text style={styles.label}>
-            {active.kind === "table" ? "Revisar tabla" : "Revisar ficha"}
-          </Text>
-          {active.splitProduct ? (
-            <Button title="Ver imagen completa" secondary onPress={() => setOriginalUri(active.imageUri)} />
-          ) : (
-            <Image
-              source={{ uri: active.imageUri }}
-              style={{
-                width: "100%",
-                aspectRatio: active.ocr.width / Math.max(1, active.ocr.height),
+        <View key={draft.id} style={{ gap: 8 }}>
+          <View style={[styles.card, styles.row]}>
+            <Button
+              title={`${i + 1}. ${draft.kind === "table" ? "Tabla" : draft.patch.code ? displayCode(draft.patch) : "Ficha"} ${draft.reviewed ? "✓" : "pendiente"}`}
+              secondary={activeId !== draft.id}
+              onPress={() => {
+                setActiveId(activeId === draft.id ? null : draft.id);
+                setCrop(false);
               }}
-              resizeMode="contain"
-              accessibilityLabel="Imagen original de la importación"
+              disabled={busy}
             />
-          )}
-          <Text style={styles.note}>
-            OCR: {active.ocr.elapsedMs} ms · {active.ocr.tokens.length}{" "}
-            fragmentos · {active.ocr.width}×{active.ocr.height}. La lectura aún
-            requiere revisión.
-          </Text>
-          {active.kind === "card" && !active.splitProduct && (hasMultipleCardHeadings(active.ocr) || hasCompactLabels(active.ocr)) && (
-            <Text style={styles.note}>
-              La app no pudo separar todos los productos con seguridad. Consulta la imagen completa antes de guardar.
-            </Text>
-          )}
-          {active.kind === "card" && (
-            <>
-              {active.patch.photoPath && (
-                <>
-                  <Text style={styles.label}>Foto para el catálogo</Text>
-                  <Image
-                    source={{ uri: photoUri(active.patch.photoPath) ?? undefined }}
-                    style={{ width: "100%", height: 160 }}
-                    resizeMode="contain"
-                    accessibilityLabel="Foto recortada para el catálogo"
-                  />
-                </>
-              )}
-              <Button
-                title="Recortar foto para el catálogo"
-                secondary
-                onPress={() => setCrop(true)}
-                disabled={busy}
-              />
-              {crop && (
-                <ImageCropper
-                  uri={active.imageUri}
-                  width={active.ocr.width}
-                  height={active.ocr.height}
-                  onApply={applyCrop}
-                  onCancel={() => setCrop(false)}
+            <Button title="Descartar" destructive disabled={busy} onPress={() => discard([draft.id])} />
+          </View>
+          {active && active.id === draft.id && (
+            <View style={styles.card} key={active.id}>
+              <Text style={styles.label}>
+                {active.kind === "table" ? "Revisar tabla" : "Revisar ficha"}
+              </Text>
+              {active.splitProduct ? (
+                <Button title="Ver imagen completa" secondary onPress={() => setOriginalUri(active.imageUri)} />
+              ) : (
+                <Image
+                  source={{ uri: active.imageUri }}
+                  style={{
+                    width: "100%",
+                    aspectRatio: active.ocr.width / Math.max(1, active.ocr.height),
+                  }}
+                  resizeMode="contain"
+                  accessibilityLabel="Imagen original de la importación"
                 />
               )}
-            </>
+              <Text style={styles.note}>
+                OCR: {active.ocr.elapsedMs} ms · {active.ocr.tokens.length}{" "}
+                fragmentos · {active.ocr.width}×{active.ocr.height}. La lectura aún
+                requiere revisión.
+              </Text>
+              {active.kind === "card" && !active.splitProduct && (hasMultipleCardHeadings(active.ocr) || hasCompactLabels(active.ocr)) && (
+                <Text style={styles.note}>
+                  La app no pudo separar todos los productos con seguridad. Consulta la imagen completa antes de guardar.
+                </Text>
+              )}
+              {active.kind === "card" && (
+                <>
+                  {active.patch.photoPath && (
+                    <>
+                      <Text style={styles.label}>Foto para el catálogo</Text>
+                      <Image
+                        source={{ uri: photoUri(active.patch.photoPath) ?? undefined }}
+                        style={{ width: "100%", height: 160 }}
+                        resizeMode="contain"
+                        accessibilityLabel="Foto recortada para el catálogo"
+                      />
+                    </>
+                  )}
+                  <Button
+                    title="Recortar foto para el catálogo"
+                    secondary
+                    onPress={() => setCrop(true)}
+                    disabled={busy}
+                  />
+                  {crop && (
+                    <ImageCropper
+                      uri={active.imageUri}
+                      width={active.ocr.width}
+                      height={active.ocr.height}
+                      onApply={applyCrop}
+                      onCancel={() => setCrop(false)}
+                    />
+                  )}
+                </>
+              )}
+              {active.kind === "card" && (
+                <>
+                  <ProductGallery uris={(active.patch.extraPhotoPaths ?? []).map((path) => photoUri(path)!)} />
+                  <Button title="Añadir fotos adicionales" secondary onPress={addExtraPhotos} disabled={busy} />
+                </>
+              )}
+              {active.kind === "table" ? (
+                !busy && <TableEditor key={`${active.id}-${active.imageUri}`} draft={active} onChange={update} />
+              ) : (
+                <CardEditor draft={active} brands={knownBrands} busy={busy}
+                  onChange={update} onConfirm={() => confirmCard(active)} />
+              )}
+            </View>
           )}
-          {active.kind === "card" && (
-            <>
-              <ProductGallery uris={(active.patch.extraPhotoPaths ?? []).map((path) => photoUri(path)!)} />
-              <Button title="Añadir fotos adicionales" secondary onPress={addExtraPhotos} disabled={busy} />
-            </>
-          )}
-          {!busy &&
-            (active.kind === "table" ? (
-              <TableEditor
-                key={`${active.id}-${active.imageUri}`}
-                draft={active}
-                onChange={update}
-              />
-            ) : (
-              <CardEditor draft={active} brands={knownBrands} onChange={update} />
-            ))}
         </View>
-      )}
+      ))}
       {originalUri && <PhotoViewer uris={[originalUri]} initialIndex={0} onClose={() => setOriginalUri(null)} />}
-      <Button
-        title={
-          busy
-            ? "Procesando…"
-            : `Aplicar ${drafts.filter((d) => d.reviewed).length} imágenes revisadas`
-        }
-        disabled={busy || !drafts.some((d) => d.reviewed)}
-        onPress={apply}
-      />
+      {readyTables.length > 0 && (
+        <Button title={`Aplicar ${readyTables.length} tablas revisadas`} disabled={busy} onPress={applyTables} />
+      )}
     </Screen>
   );
 }
@@ -355,30 +358,16 @@ function CardEditor({
   draft,
   brands,
   onChange,
+  onConfirm,
+  busy,
 }: {
   draft: ImportDraft;
   brands: string[];
   onChange: (draft: ImportDraft) => void;
+  onConfirm: () => Promise<void>;
+  busy: boolean;
 }) {
   const { styles } = useUi();
-  const [busy, setBusy] = useState(false);
-  async function approve() {
-    setBusy(true);
-    try {
-      const patch = approveCardPatch(draft);
-      if (draft.splitProduct && (patch.priceCents == null || !patch.availableSizes?.length)) {
-        throw new Error("Confirma el precio y las tallas antes de aplicar esta ficha.");
-      }
-      const photo = draft.patch.photoPath
-        ? {}
-        : await saveCardPhoto(draft.imageUri, draft.ocr);
-      onChange({ ...draft, patch: { ...patch, ...photo }, reviewed: true });
-    } catch (error) {
-      reportError(error);
-    } finally {
-      setBusy(false);
-    }
-  }
   return (
     <View style={{ gap: 10 }}>
       <Field
@@ -425,17 +414,8 @@ function CardEditor({
         editable={!busy}
       />
       <Text style={styles.note}>El recorte solo cambia la foto del catálogo.</Text>
-      <Button
-        title={
-          busy
-            ? "Guardando foto…"
-            : draft.reviewed
-              ? "✓ Ficha revisada"
-              : "Confirmar revisión de ficha"
-        }
-        onPress={approve}
-        disabled={busy}
-      />
+      <Button title={busy ? "Guardando ficha…" : "Confirmar revisión de ficha"}
+        onPress={onConfirm} disabled={busy} />
     </View>
   );
 }
