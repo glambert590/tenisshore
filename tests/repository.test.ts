@@ -348,3 +348,19 @@ test("confirming one split card fills only missing brands on sibling drafts from
   ]);
   assert.equal((await repo.list())[0].variant, "01");
 });
+
+test("repairing a matching product photo changes only the main photo and thumbnail", async () => {
+  const repo = setup();
+  await repo.init();
+  const current = { ...blankProduct("7"), brand: "Chancletas", photoPath: "photos/full.jpg",
+    thumbnailPath: "photos/full-thumb.jpg", priceCents: 2000, availableSizes: [38, 39, 40],
+    availabilityKnown: true, extraPhotoPaths: ["photos/angle.jpg"] };
+  await repo.save(current);
+  await repo.repairPrimaryPhoto("7", "Chancletas", async (path) => {
+    assert.equal(path, current.photoPath);
+    return { photoPath: "photos/crop.jpg", thumbnailPath: "photos/crop-thumb.jpg" };
+  });
+  assert.deepEqual(await repo.list(), [{
+    ...current, photoPath: "photos/crop.jpg", thumbnailPath: "photos/crop-thumb.jpg",
+  }]);
+});
