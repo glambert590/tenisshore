@@ -3,7 +3,7 @@ import { readSharedPriceCards } from "./splitCards.ts";
 import { hasMultipleCardHeadings, defaultCardLabels, readCardLabel } from "./cardLabels.ts";
 import type { CardLabel } from "./cardLabels.ts";
 import { cardPrices, normalizeCode, parseCard } from "./catalog.ts";
-import { readCardSizes } from "./cardSizes.ts";
+import { readCardMeasurements } from "./cardSizes.ts";
 import { proposeTable } from "./table.ts";
 import type { CompleteCard, ImportDraft, OcrResult, Product } from "./types.ts";
 
@@ -141,7 +141,8 @@ export async function pickAndImportImages(
           : { columns: [], rows: [], cells: [] };
       const text = ocr.tokens.map((t) => t.text).join(" ");
       const fields = parseCard(text);
-      const availableSizes = kind === "card" ? readCardSizes(ocr) : undefined;
+      const measurements = kind === "card" ? readCardMeasurements(ocr) : undefined;
+      const availableSizes = measurements?.availableSizes;
       const normalized = text.normalize("NFD").replace(/\p{M}/gu, "");
       const explicitCode = normalized.match(/\bCODIGO\s*[:#-]?\s*([\w]+(?:[.,][\w]+)*)(?=\s|$)/i);
       const prices = cardPrices(normalized);
@@ -187,7 +188,7 @@ export async function pickAndImportImages(
       const trustedIdentity = !!(legacy || header?.brand);
       if (brand && code && trustedIdentity && price !== undefined && availableSizes?.length && ports.saveCompleteCard) {
         try {
-          const outcome = await ports.saveCompleteCard({ code, brand, priceCents: price, availableSizes }, imageUri, ocr);
+          const outcome = await ports.saveCompleteCard({ code, brand, priceCents: price, availableSizes, sizeUnit: measurements?.sizeUnit }, imageUri, ocr);
           if (outcome === "created") created++;
           else updated++;
           await ports.discardImage?.(imageUri).catch(() => undefined);
@@ -196,7 +197,7 @@ export async function pickAndImportImages(
           notices.push(`Imagen ${index + 1}: no se pudo guardar automáticamente. La ficha quedó en revisión.`);
         }
       } else if (
-        brand && code && trustedIdentity &&
+        brand && code && trustedIdentity && !measurements?.sizeUnit &&
         (price !== undefined || availableSizes !== undefined) &&
         await ports.applyVerifiedStock?.(code, price, availableSizes, brand)
       ) {
@@ -217,7 +218,7 @@ export async function pickAndImportImages(
         patch: {
           code,
           ...(brand ? { brand } : {}),
-          ...(availableSizes ? { availableSizes } : {}),
+          ...(!multiple ? measurements : {}),
           ...(kind === "card" && !multiple && fields.priceCents !== null
             ? { priceCents: fields.priceCents }
             : {}),
