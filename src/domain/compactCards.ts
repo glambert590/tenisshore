@@ -33,10 +33,7 @@ export function readCompactSheet(ocr: OcrResult, sample: ImageSample) {
       new Set(tags.map(({ variant }) => variant)).size !== tags.length) return;
 
   const regions = sheetPhotoRegions(sample);
-  const fullText = ocr.tokens.map((t) => t.text).join(" ");
-  const prices = cardPrices(fullText);
-  const priceMarks = ocr.tokens.filter((token) => /USD|\$/i.test(token.text));
-  const price = !/\bANTES\b/i.test(fullText) && prices.length === 1 && priceMarks.every((token) => token.y > ocr.height * 0.83) ? prices[0] : undefined;
+  const price = sharedFooterPrice(ocr, Math.max(0.67, ...tags.map((tag) => tag.y / height + 0.02)));
   if (regions.length !== tags.length) return;
   const used = new Set<number>();
   const cards: { patch: ProductPatch; bounds: PhotoBounds }[] = [];
@@ -55,6 +52,22 @@ export function readCompactSheet(ocr: OcrResult, sample: ImageSample) {
     });
   }
   return cards;
+}
+
+export function hasCompetingPrices(ocr: OcrResult): boolean {
+  const text = ocr.tokens.map((token) => token.text).join(" ");
+  return /\b(?:ANTES|OFF|DESCUENTO)\b/i.test(text) || cardPrices(text).length > 1;
+}
+
+export function sharedFooterPrice(ocr: OcrResult, minTop: number): number | undefined {
+  if (hasCompetingPrices(ocr)) return;
+  const text = ocr.tokens.map((token) => token.text).join(" ");
+  // A stylized zero in the currency badge can come back as O or Ø.
+  const normalized = text.replace(/(?<![\p{L}\d])([\dOØ@]+)(?=\s*USD\b)/giu,
+    (amount) => /\d/.test(amount) ? amount.replace(/[OØ@]/gi, "0") : amount);
+  const prices = cardPrices(normalized);
+  const marks = ocr.tokens.filter((token) => /USD|\$/i.test(token.text));
+  if (prices.length === 1 && marks.length && marks.every((token) => token.y >= minTop * ocr.height)) return prices[0];
 }
 
 export function sheetPhotoRegions(
@@ -101,4 +114,38 @@ export function hasCompactLabels(ocr: OcrResult): boolean {
   return !cardSizeHeadings(ocr).length &&
     ocr.tokens.some((token) => token.y < ocr.height * 0.14 && /^c[oó]digo\b/i.test(token.text.trim())) &&
     ocr.tokens.some((token) => tagPattern.test(token.text.trim()));
+}
+
+export function findPriceBadge({ width, height, pixels }: ImageSample, minTop: number): PhotoBounds | undefined {
+  const warm = (rgb: number) => {
+    const r = (rgb >>> 16) & 255, g = (rgb >>> 8) & 255, b = rgb & 255;
+    return r - g >= 24 && g - b >= 13 && r >= 95 && r <= 220;
+  };
+  const start = Math.floor(height * minTop);
+  const rows: { y: number; left: number; right: number }[] = [];
+  for (let y = start; y < height; y++) {
+    let left = width, right = 0, count = 0;
+    for (let x = 0; x < width; x++) {
+      if (!warm(pixels[y * width + x])) continue;
+      left = Math.min(left, x); right = x + 1; count++;
+    }
+    if (count >= width * 0.13 && right - left <= width * 0.58 && count >= (right - left) * 0.63) rows.push({ y, left, right });
+  }
+  const groups: typeof rows[] = [];
+  for (const row of rows) {
+    const last = groups[groups.length - 1];
+    if (last && row.y <= last[last.length - 1].y + 1) last.push(row);
+    else groups.push([row]);
+  }
+  const candidates = groups.filter((group) => group.length >= height * 0.027 && group.length <= height * 0.12);
+  if (candidates.length !== 1) return;
+  const [badge] = candidates;
+  const left = Math.min(...badge.map((row) => row.left));
+  const right = Math.max(...badge.map((row) => row.right));
+  return {
+    left: Math.max(0, left - 2) / width,
+    right: Math.min(width, right + 2) / width,
+    top: Math.max(start, badge[0].y - 2) / height,
+    bottom: Math.min(height, badge[badge.length - 1].y + 3) / height,
+  };
 }
