@@ -6,7 +6,7 @@ import { uuid } from "expo-modules-core";
 import { nativeApi } from "../modules/tenisshore-native";
 import { useCatalog } from "../src/data/context";
 import type { ImportDraft, SavedPhoto } from "../src/domain/types";
-import { saveCardPhoto, saveImportedCard, saveIndependentCards } from "../src/services/cardPhotos";
+import { repairMatchingCardPhoto, saveCardPhoto, saveImportedCard, saveIndependentCards } from "../src/services/cardPhotos";
 import { hasCompactLabels } from "../src/domain/compactCards";
 import { hasMultipleCardHeadings } from "../src/domain/cardLabels";
 import { displayCode } from "../src/domain/catalog";
@@ -71,6 +71,7 @@ export default function ImportsScreen() {
           applyVerifiedStock: (code, price, sizes, brand) => repo.applyVerifiedCardStock(code, price, sizes, brand),
           saveCompleteCard: (card, uri, ocr) => saveImportedCard(repo, card, uri, ocr),
           saveIndependentCards: (uri, ocr, labels) => saveIndependentCards(repo, uri, ocr, labels, () => uuid.v4()),
+          repairMatchingPhoto: (code, brand, uri, ocr) => repairMatchingCardPhoto(repo, code, brand, uri, ocr),
           discardImage: removeFile,
           makeId: () => uuid.v4(),
           saveDraft: (draft) => repo.saveDraft(draft),

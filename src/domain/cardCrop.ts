@@ -143,3 +143,69 @@ function findSubtlePanelEdge(
     return best.y / height;
   }
 }
+
+// The printed specifications box provides an independent anchor when light
+// product photography looks similar to the pale paper underneath it.
+export function findFramedCardBottom(ocr: OcrResult, sample: ImageSample): number | undefined {
+  const limit = cardFooterLimit(ocr);
+  if (limit === undefined || sample.width < 120 || sample.height < 180) return;
+  const { width, height, pixels } = sample;
+  const [heading] = cardSizeHeadings(ocr);
+  const header = readCardLabel(ocr, defaultCardLabels);
+  const code = ocr.tokens.find((token) => /^c[oó]digo\b/i.test(token.text.trim()) &&
+    token.y < heading.y && heading.y - token.y < heading.height * 4 &&
+    Math.abs(token.x - heading.x) <= heading.height);
+  const headerY = header?.y ?? code?.y;
+  if (headerY === undefined) return;
+  const labelY = Math.round(headerY * height / ocr.height);
+  const sizeY = Math.round(heading.y * height / ocr.height);
+  const startX = Math.max(0, Math.floor((heading.x - heading.height * 1.45) * width / ocr.width));
+  const endX = Math.min(width, Math.floor(heading.x * width / ocr.width + width * 0.34));
+  const rgb = (pixel: number) => [(pixel >>> 16) & 255, (pixel >>> 8) & 255, pixel & 255];
+  const light = (x: number, y: number) => (pixels[y * width + x] >>> 8) & 255;
+  const frameRows = [];
+  for (let y = Math.max(3, labelY - Math.ceil(height * 0.055)); y < Math.min(height - 3, sizeY); y++) {
+    let strokes = 0;
+    for (let x = startX; x < endX; x++) {
+      const center = light(x, y);
+      if (Math.min(light(x, y - 2), light(x, y + 2)) - center >= 16) strokes++;
+    }
+    if (strokes >= (endX - startX) * 0.72) frameRows.push(y);
+  }
+  const frame = frameRows.find((y) => y < labelY && frameRows.some((line) => line > labelY && line - y >= height * 0.015));
+  if (frame === undefined || frame < height * 0.54) return;
+
+  const margin = Math.round(width * 0.07);
+  const tracks = 8;
+  const mean = (top: number, bottom: number, track: number) => {
+    const left = margin + Math.floor((width - 2 * margin) * track / tracks);
+    const right = margin + Math.floor((width - 2 * margin) * (track + 1) / tracks);
+    const sums = [0, 0, 0];
+    for (let y = top; y < bottom; y++) {
+      for (let x = left; x < right; x++) {
+        const channels = rgb(pixels[y * width + x]);
+        for (let i = 0; i < 3; i++) sums[i] += channels[i];
+      }
+    }
+    return sums.map((value) => value / ((right - left) * (bottom - top)));
+  };
+  const distance = (a: number[], b: number[]) => Math.hypot(...a.map((value, i) => value - b[i])) / Math.sqrt(3);
+  const reference = Array.from({ length: tracks }, (_, i) => mean(frame - 9, frame - 3, i));
+  const candidates: { y: number; strength: number }[] = [];
+  for (let y = Math.max(Math.ceil(height * 0.42), frame - Math.round(height * 0.24));
+    y <= frame - Math.ceil(height * 0.035); y++) {
+    const jumps = [];
+    for (let i = 0; i < tracks; i++) {
+      const before = mean(y - 3, y - 1, i);
+      const after = mean(y + 1, y + 3, i);
+      if (Math.min(...after) < 190 || distance(after, reference[i]) > 3.7 ||
+          distance(before, mean(y - 6, y - 4, i)) > 3.5) continue;
+      const jump = distance(before, after);
+      if (jump < 2.8 || distance(mean(y - 2, y, i), mean(y, y + 2, i)) < 2.2) continue;
+      jumps.push(jump);
+    }
+    if (jumps.length >= 7) candidates.push({ y, strength: jumps.sort((a, b) => a - b)[3] });
+  }
+  const edge = candidates.sort((a, b) => b.strength - a.strength)[0];
+  return (edge?.y ?? frame - 2) / height;
+}
