@@ -27,7 +27,8 @@ export function readCardSizes(ocr: OcrResult): number[] | undefined {
 
 export function readCardMeasurements(ocr: OcrResult, sharedCm = false): { availableSizes: number[]; sizeUnit?: "cm" } | undefined {
   const text = readCardSizeText(ocr) ?? "";
-  const cm = sharedCm || /\bCM\s*$/i.test(text);
+  const cm = sharedCm || /\bCM\s*$/i.test(text) ||
+    /\bTALLAS?\s+EN\s+CM\b/i.test(ocr.tokens.map((token) => token.text).join(" "));
   if (cm) {
     const values = text.replace(/\bCM\s*$/i, "").trim().split(/[\s;]+/);
     if (values.some((value) => !/^\d+(?:[.,]\d{1,2})?$/.test(value))) return;

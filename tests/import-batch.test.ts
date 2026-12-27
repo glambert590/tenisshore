@@ -1,3 +1,4 @@
+import { recoverDraftMeasurements } from "../src/domain/draft.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -227,11 +228,12 @@ test("new card headings resolve exact brands and leave unknown and multi-product
   };
   const result = await pickAndImportImages("card", ports, labels);
   assert.deepEqual(updates, [["14", "New Balance"], ["1", "Balenciaga"], ["1", "Puma"],
-    ["7", "Chancletas"], ["11", "Niños"], ["80.5", "Línea Norte"]]);
+    ["7", "Chancletas"], ["80.5", "Línea Norte"]]);
   assert.equal(result.updated, 1);
   const drafts = await repo.listDrafts();
   assert.equal(drafts.find((draft) => draft.patch.code === "27")?.patch.brand, undefined);
-  assert.equal(drafts.find((draft) => draft.patch.code === "11")?.patch.availableSizes, undefined);
+  assert.deepEqual(drafts.find((draft) => draft.patch.code === "11")?.patch.availableSizes, [19.5, 20]);
+  assert.equal(drafts.find((draft) => draft.patch.code === "11")?.patch.sizeUnit, "cm");
   assert.deepEqual(drafts.find((draft) => draft.patch.code === "7")?.patch.availableSizes, [39, 40, 41, 42, 43]);
   assert.deepEqual(drafts.find((draft) => draft.patch.code === "")?.patch, { code: "" });
   assert.match(result.notices.join(" "), /varias fichas/);
@@ -325,4 +327,29 @@ test("imports one shared-price photo atomically and retains originals when split
   ]);
   assert.deepEqual(removed, ["file://shoe-1"]);
   assert.deepEqual((await repo.listDrafts()).map((draft) => draft.imageUri), ["file://shoe-0"]);
+});
+
+test("code 90 with no brand keeps the insole measurements in centimeters for review", async () => {
+  const { repo, ports } = setup(1);
+  await repo.init();
+  ports.recognize = async () => ({
+    width: 960, height: 1280, elapsedMs: 15,
+    tokens: [
+      { text: "CÓDIGO 90", x: 312, y: 666, width: 146, height: 26 },
+      { text: "TALLA", x: 309, y: 729, width: 95, height: 25 },
+      { text: "19.5 20 21.5 CM", x: 309, y: 766, width: 248, height: 25 },
+      { text: "25USD", x: 226, y: 1140, width: 105, height: 29 },
+      { text: "TALLAS EN CM DE PLANTILLA", x: 550, y: 1127, width: 280, height: 25 },
+    ],
+  });
+  const result = await pickAndImportImages("card", ports);
+  assert.equal(result.imported, 1);
+  const [saved] = await repo.listDrafts();
+  assert.deepEqual(saved.patch, {
+    code: "90", availableSizes: [19.5, 20, 21.5], sizeUnit: "cm", priceCents: 2500,
+  });
+  const old = { ...saved, patch: { code: "90", priceCents: 2500 } };
+  assert.deepEqual(recoverDraftMeasurements(old).patch, saved.patch);
+  const edited = { ...old, sizeText: "20" };
+  assert.equal(recoverDraftMeasurements(edited), edited);
 });
