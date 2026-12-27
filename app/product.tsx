@@ -4,7 +4,7 @@ import { Alert, Image, Switch, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { shareProductPhotos } from "../src/services/share";
 import { useCatalog } from "../src/data/context";
-import { blankProduct, normalizeCode, parsePrice, productKey } from "../src/domain/catalog";
+import { blankProduct, displayCode, normalizeCode, parsePrice, productKey } from "../src/domain/catalog";
 import type { Product } from "../src/domain/types";
 import { ImageCropper } from "../src/components/ImageCropper";
 import { ProductGallery } from "../src/components/ProductGallery";
@@ -51,7 +51,7 @@ export default function ProductScreen() {
       repo
         .list()
         .then((products) => {
-          const p = products.find((p) => identity ? productKey(p.code, p.brand) === identity : p.code === existingCode && products.filter((item) => item.code === existingCode).length === 1);
+          const p = products.find((p) => identity ? productKey(p.code, p.brand, p.variant) === identity : p.code === existingCode && products.filter((item) => item.code === existingCode).length === 1);
           if (!p) throw new Error("No se encontró el modelo.");
           setOriginal(p);
           setCode(p.code);
@@ -70,7 +70,7 @@ export default function ProductScreen() {
     setBusy(true);
     try {
       if (await confirm("Eliminar producto", `¿Eliminar el modelo ${original.code} del catálogo?`)) {
-        await repo.deleteProduct(original.code, original.brand);
+        await repo.deleteProduct(original.code, original.brand, original.variant);
         router.back();
       }
     } catch (error) {
@@ -130,7 +130,7 @@ export default function ProductScreen() {
     try {
       const key = normalizeCode(code);
       if (!brand.trim()) throw new Error("Indica la marca del producto.");
-      if (!existingCode && (await repo.list()).some((p) => productKey(p.code, p.brand) === productKey(key, brand)))
+      if (!existingCode && (await repo.list()).some((p) => productKey(p.code, p.brand, p.variant) === productKey(key, brand)))
         throw new Error("Ese código ya existe para esta marca. Abre su ficha para editarlo.");
       const parsedSizes = [
         ...new Set(
@@ -184,7 +184,7 @@ export default function ProductScreen() {
             changed && known
               ? new Date().toISOString()
               : (original?.updatedAt ?? null),
-        }, original ? productKey(original.code, original.brand) : undefined);
+        }, original ? productKey(original.code, original.brand, original.variant) : undefined);
       });
       router.back();
     } catch (error) {
@@ -205,7 +205,7 @@ export default function ProductScreen() {
       ? "Precio pendiente" : `$${(original.priceCents / 100).toFixed(2)} USD`;
     return (
       <Screen>
-        <PageHeader title={original.brand ?? "Producto"} detail={`Código ${original.code} · ${displayPrice}`} />
+        <PageHeader title={original.brand ?? "Producto"} detail={`Código ${displayCode(original)} · ${displayPrice}`} />
         <Button title="Editar producto" secondary onPress={() => setEditing(true)} disabled={busy} />
         <Panel title="Fotos">
           {savedPhotos.length ? (
@@ -228,7 +228,7 @@ export default function ProductScreen() {
           )}
           <Button title={copied ? "Código copiado" : "Copiar código"} secondary disabled={busy}
             onPress={() => {
-              Clipboard.setStringAsync(original.code)
+              Clipboard.setStringAsync(displayCode(original))
                 .then((success) => { if (success) setCopied(true); })
                 .catch(reportError);
             }} />

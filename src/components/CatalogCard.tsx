@@ -1,6 +1,6 @@
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import type { Product } from "../domain/types";
-import { missingFields } from "../domain/catalog";
+import { displayCode, missingFields } from "../domain/catalog";
 import { photoUri } from "../services/files";
 import { useMemo } from "react";
 import type { PaletteColors } from "./Theme";
@@ -86,7 +86,7 @@ export function CatalogCard({
               {product.brand ?? "Marca pendiente"}
             </Text>
             <View className="flex-row items-center justify-between gap-1">
-              <Text style={card.code} numberOfLines={1}>{product.code}</Text>
+              <Text style={card.code} numberOfLines={1}>{displayCode(product)}</Text>
               <Text className="shrink rounded-full px-1.5 text-[10px] font-bold" style={{ backgroundColor: colors.tint }} numberOfLines={1}>
                 <Text style={{ color: statusColor }}>{status}</Text>
               </Text>
