@@ -5,6 +5,7 @@ import {
   editDraftPrice,
   approveCardPatch,
   editDraftBrand,
+  inheritConfirmedFields,
 } from "../src/domain/draft.ts";
 import type { ImportDraft } from "../src/domain/types.ts";
 const draft: ImportDraft = {
@@ -42,4 +43,17 @@ test("incomplete price persists but cannot be approved; clearing it preserves ex
 
 test("a photo without a detected brand must be assigned one before approval", () => {
   assert.throws(() => approveCardPatch(editDraftBrand(draft, " ")), /marca/);
+});
+
+test("shared price fills a blank field only for a separated sibling from the same photo", () => {
+  const source = { ...draft, splitProduct: true };
+  const sibling = { ...source, id: "b", patch: { code: "52.1", brand: "New Balance" }, priceText: "" };
+  const confirmed = { brand: "Nike", priceCents: 2500 };
+  const filled = inheritConfirmedFields(sibling, source, confirmed);
+  assert.equal(draftPriceText(filled), "25.00");
+  assert.equal(filled.patch.brand, "New Balance");
+  const edited = { ...sibling, priceText: "35,50" };
+  assert.equal(inheritConfirmedFields(edited, source, confirmed), edited);
+  const other = { ...sibling, imageUri: "file://other" };
+  assert.equal(inheritConfirmedFields(other, source, confirmed), other);
 });

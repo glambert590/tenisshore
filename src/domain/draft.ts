@@ -47,18 +47,29 @@ export function recoverDraftMeasurements(draft: ImportDraft): ImportDraft {
 }
 
 
-export function inheritConfirmedBrand(draft: ImportDraft, source: ImportDraft, brand: string): ImportDraft {
-  if (source.kind !== "card" || !source.splitProduct || draft.kind !== "card" ||
-      !draft.splitProduct || draft.id === source.id || draft.imageUri !== source.imageUri ||
-      draft.patch.brand?.trim()) return draft;
-  return { ...draft, patch: { ...draft.patch, brand } };
-}
+export type ConfirmedCardFields = { brand: string; priceCents?: number | null };
 
+export function inheritConfirmedFields(draft: ImportDraft, source: ImportDraft, fields: ConfirmedCardFields): ImportDraft {
+  if (source.kind !== "card" || !source.splitProduct || draft.kind !== "card" ||
+      !draft.splitProduct || draft.id === source.id || draft.imageUri !== source.imageUri) return draft;
+  const addBrand = !draft.patch.brand?.trim();
+  const addPrice = fields.priceCents != null && !draftPriceText(draft).trim();
+  if (!addBrand && !addPrice) return draft;
+  return {
+    ...draft,
+    ...(addPrice ? { priceText: undefined } : {}),
+    patch: {
+      ...draft.patch,
+      ...(addBrand ? { brand: fields.brand } : {}),
+      ...(addPrice ? { priceCents: fields.priceCents } : {}),
+    },
+  };
+}
 
 export function prepareInheritedCards(drafts: ImportDraft[], source: ImportDraft, confirmed: ProductPatch) {
   const brand = confirmed.brand?.trim();
   if (!brand) return { ready: [], pending: 0 };
-  const related = drafts.map((draft) => ({ draft, inherited: inheritConfirmedBrand(draft, source, brand) }))
+  const related = drafts.map((draft) => ({ draft, inherited: inheritConfirmedFields(draft, source, { brand, priceCents: confirmed.priceCents }) }))
     .filter(({ draft, inherited }) => draft !== inherited);
   const sourceKey = productKey(confirmed.code, brand, confirmed.variant);
   const candidates = related.flatMap(({ inherited }) => {
@@ -66,7 +77,7 @@ export function prepareInheritedCards(drafts: ImportDraft[], source: ImportDraft
       const patch = approveCardPatch(inherited);
       if (!patch.photoPath || patch.priceCents == null || !patch.availableSizes?.length) return [];
       validateProduct({ ...blankProduct(patch.code), ...patch, availabilityKnown: true });
-      return [{ id: inherited.id, patch: { ...patch, verified: true }, key: productKey(patch.code, brand, patch.variant) }];
+      return [{ id: inherited.id, patch: { ...patch, verified: true }, key: productKey(patch.code, patch.brand, patch.variant) }];
     } catch {
       return [];
     }
