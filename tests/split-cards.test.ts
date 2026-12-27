@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { defaultCardLabels, hasMultipleCardHeadings } from "../src/domain/cardLabels.ts";
 import { blankProduct, filterProducts } from "../src/domain/catalog.ts";
 import { readCompactSheet } from "../src/domain/compactCards.ts";
-import { findSplitPhotoBounds, readProductColumns, readSharedPriceCards } from "../src/domain/splitCards.ts";
+import { findColumnPhotoBounds, findSplitPhotoBounds, readProductColumns, readSharedPriceCards } from "../src/domain/splitCards.ts";
 import type { OcrToken } from "../src/domain/types.ts";
 
 const t = (text: string, x: number, y: number, width: number, height = 29): OcrToken =>
@@ -104,4 +104,32 @@ test("a compact sheet keeps subcodes with leading zeros and associates different
     { code: "69", variant: "02", availableSizes: [36] },
   ]);
   assert.ok(cards && cards[0].bounds.right < cards[1].bounds.left);
+});
+
+test("separates tall product photos close to their recuadros and reads multiline measurements", () => {
+  const tall = {
+    width: 960, height: 1280, elapsedMs: 1,
+    tokens: [
+      t("NIÑOS 3", 60, 778, 115, 26), t("NIÑOS 7", 528, 778, 115, 26),
+      t("TALLA", 52, 850, 86, 19), t("TALLA", 520, 850, 86, 19),
+      t("17.5 19 19.5 20 20.5", 53, 883, 320, 19),
+      t("21.5 CM", 53, 916, 110, 19),
+      t("18 19 19.5 20 20.5 21 CM", 521, 882, 360, 19),
+      t("TALLAS EN CM DE PLANTILLA", 560, 1119, 312, 20),
+    ],
+  };
+  const plan = readProductColumns(tall, defaultCardLabels)!;
+  assert.deepEqual(plan.cards.map(({ patch }) => [patch.code, patch.brand, patch.availableSizes]), [
+    ["3", "Niños", [17.5, 19, 19.5, 20, 20.5, 21.5]],
+    ["7", "Niños", [18, 19, 19.5, 20, 20.5, 21]],
+  ]);
+  const sampleWidth = 240, sampleHeight = 320;
+  const pixels = Array.from({ length: sampleWidth * sampleHeight }, (_, i) => {
+    const x = i % sampleWidth, y = Math.floor(i / sampleWidth);
+    return (x > 14 && x < 93 && y > 22 && y < 187) ||
+      (x > 143 && x < 225 && y > 26 && y < 183) ? 0x60554b : 0xf4efe9;
+  });
+  const crops = findColumnPhotoBounds({ width: sampleWidth, height: sampleHeight, pixels }, plan);
+  assert.ok(crops && crops.length === 2 && crops[0].right < crops[1].left);
+  assert.ok(crops[0].bottom > 0.58 && crops[0].bottom <= plan.photoLimit);
 });

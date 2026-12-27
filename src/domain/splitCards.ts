@@ -1,3 +1,4 @@
+import { sheetPhotoRegions } from "./compactCards.ts";
 import { cardSizeHeadings, readCardLabel, type CardLabel } from "./cardLabels.ts";
 import { cardPrices, normalizeCode, parseCard, productKey } from "./catalog.ts";
 import { readCardMeasurements } from "./cardSizes.ts";
@@ -47,7 +48,7 @@ export function readProductColumns(ocr: OcrResult, labels: readonly CardLabel[])
   });
   return {
     cards, anchors: cutoffs.slice(1, -1).map((x) => x / ocr.width),
-    photoLimit: (Math.min(...headerRows) - unit) / ocr.height,
+    photoLimit: (Math.min(...headerRows) - unit * 0.6) / ocr.height,
   };
 }
 
@@ -117,4 +118,19 @@ export function findSplitPhotoBounds(
     });
   }
   return bounds;
+}
+
+
+export function findColumnPhotoBounds(sample: ImageSample, plan: NonNullable<ReturnType<typeof readProductColumns>>) {
+  const direct = findSplitPhotoBounds(sample, plan);
+  if (direct) return direct;
+  const { width, height } = sample;
+  const boxes = sheetPhotoRegions(sample, plan.photoLimit, 0, 21).sort((a, b) => a.left - b.left);
+  if (boxes.length !== plan.cards.length || boxes.some((box, i) =>
+    (i > 0 && box.left < boxes[i - 1].right) || box.bottom >= Math.floor(height * plan.photoLimit) ||
+    box.right - box.left < width * 0.15)) return;
+  return boxes.map((box) => ({
+    left: Math.max(0, box.left - 1) / width, right: Math.min(width, box.right + 1) / width,
+    top: Math.max(0, box.top - 1) / height, bottom: (box.bottom + 1) / height,
+  }));
 }

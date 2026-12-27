@@ -1,8 +1,8 @@
 import { nativeApi } from "../../modules/tenisshore-native";
 import type { CatalogRepository } from "../data/repository";
 import { cardFooterLimit, findCardPhotoBottom } from "../domain/cardCrop";
-import { completeSplitCard, findSplitPhotoBounds, readProductColumns } from "../domain/splitCards";
-import { findPriceBadge, hasCompetingPrices, readCompactSheet, sharedFooterPrice, sheetPhotoRegions } from "../domain/compactCards";
+import { completeSplitCard, findColumnPhotoBounds, readProductColumns } from "../domain/splitCards";
+import { findPriceBadges, hasCompetingPrices, readCompactSheet, sharedFooterPrice, sheetPhotoRegions } from "../domain/compactCards";
 import { readGridCards } from "../domain/gridCards";
 import type { CardLabel } from "../domain/cardLabels";
 import { productKey } from "../domain/catalog";
@@ -51,30 +51,26 @@ export async function saveIndependentCards(
   const sample = await native.sampleProductSheet?.(uri) ?? await native.sampleCardPhoto?.(uri);
   if (!sample) return;
   const columns = readProductColumns(ocr, labels);
-  const bounds = columns && (findSplitPhotoBounds(sample, columns) ?? (() => {
-    const boxes = sheetPhotoRegions(sample, columns.photoLimit, 0, 21).sort((a, b) => a.left - b.left);
-    if (boxes.length !== columns.cards.length || boxes.some((box, i) =>
-      (i > 0 && box.left < boxes[i - 1].right) || box.bottom >= sample.height * columns.photoLimit - 2 ||
-      box.right - box.left < sample.width * 0.15)) return;
-    return boxes.map((box) => ({
-      left: Math.max(0, box.left - 1) / sample.width, right: Math.min(sample.width, box.right + 1) / sample.width,
-      top: Math.max(0, box.top - 1) / sample.height, bottom: (box.bottom + 1) / sample.height,
-    }));
-  })());
+  const bounds = columns && findColumnPhotoBounds(sample, columns);
   const regions = columns && bounds && bounds.length === columns.cards.length
     ? columns.cards.map((card, index) => ({ ...card, bounds: bounds[index] }))
     : readGridCards(ocr, sample, labels) ?? readCompactSheet(ocr, sample)?.map((card) => ({ ...card, ocr }));
   if (!regions?.length) return;
-  if (regions.every(({ patch }) => patch.variant && patch.priceCents == null) && !hasCompetingPrices(ocr)) {
+  if (regions.every(({ patch }) => patch.priceCents == null) && !hasCompetingPrices(ocr)) {
     const scanTop = Math.max(0.67, ...regions.map(({ bounds }) => bounds.bottom + 0.028));
     if (scanTop < 0.88) {
       try {
-        const badge = findPriceBadge(sample, scanTop);
-        const bounds = badge ?? { left: 0, top: scanTop, right: 1, bottom: 1 };
-        const footer = await native.recognizePriceFooter?.(uri, [bounds.left, bounds.top, bounds.right, bounds.bottom]);
-        const recovered = footer && sharedFooterPrice(footer, 0);
-        if (recovered !== undefined) {
-          for (const { patch } of regions) patch.priceCents = recovered;
+        const badges = findPriceBadges(sample, scanTop);
+        const candidateBounds = badges.length ? badges : [{ left: 0, top: scanTop, right: 1, bottom: 1 }];
+        const prices: number[] = [];
+        for (const bounds of candidateBounds) {
+          const footer = await native.recognizePriceFooter?.(uri, [bounds.left, bounds.top, bounds.right, bounds.bottom]);
+          if (footer && hasCompetingPrices(footer)) { prices.length = 0; break; }
+          const recovered = footer && sharedFooterPrice(footer, 0);
+          if (recovered !== undefined) prices.push(recovered);
+        }
+        if (prices.length === 1) {
+          for (const { patch } of regions) patch.priceCents = prices[0];
         }
       } catch {
         // Keep the price editable in review if the second reading fails.
