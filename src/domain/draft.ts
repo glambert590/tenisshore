@@ -1,4 +1,5 @@
-import { parseSizeList } from "./cardSizes.ts";
+import { parseSizeList, readCardMeasurements } from "./cardSizes.ts";
+import { hasMultipleCardHeadings } from "./cardLabels.ts";
 import { normalizeCode, parsePrice } from "./catalog.ts";
 import type { ImportDraft, ProductPatch } from "./types.ts";
 
@@ -34,4 +35,13 @@ export function approveCardPatch(draft: ImportDraft): ProductPatch {
     if (value && !patch.availableSizes) throw new Error("Revisa el formato de las tallas.");
   }
   return patch;
+}
+
+
+export function recoverDraftMeasurements(draft: ImportDraft): ImportDraft {
+  if (draft.kind !== "card" || draft.splitProduct || draft.reviewed || draft.sizeText !== undefined ||
+      draft.patch.availableSizes !== undefined || hasMultipleCardHeadings(draft.ocr)) return draft;
+  const measurements = readCardMeasurements(draft.ocr);
+  if (measurements?.sizeUnit !== "cm") return draft;
+  return { ...draft, patch: { ...draft.patch, ...measurements } };
 }
