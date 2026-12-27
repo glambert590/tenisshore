@@ -60,3 +60,22 @@ test("the code header and nearby price constrain the search above all specificat
   const ocr = { width: 960, height: 1280, elapsedMs: 1, tokens: [size, label, price] };
   assert.equal(cardFooterLimit(ocr), 940 / 1280);
 });
+
+test("finds a faint full-width seam under pale product photos with warm and neutral papers", () => {
+  for (const [before, after, edge] of [
+    [0xe5e5e5, 0xeeeae5, 88],
+    [0xeae8eb, 0xf0eee5, 93],
+  ]) {
+    const sample = makeSample((x, y) => {
+      if (y < edge - 3 && x > 12 && x < 43 && y > 33 && y < 78) return 0xcbc6c4;
+      const tone = y < edge ? before : after;
+      return tone + ((x + y) % 2 ? 0x010101 : 0);
+    });
+    assert.equal(findCardPhotoBottom(sample, 0.665), edge / height);
+  }
+});
+
+test("does not cut on a faint seam that only crosses one side of the photo", () => {
+  const sample = makeSample((x, y) => y >= 91 && x < 39 ? 0xeeeae5 : 0xe5e5e5);
+  assert.equal(findCardPhotoBottom(sample, 0.665), undefined);
+});

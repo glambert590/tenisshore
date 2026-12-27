@@ -42,16 +42,18 @@ export function findCardPhotoBottom(sample: ImageSample, footerLimit: number): n
   });
   const end = Math.min(Math.floor(footerLimit * height), height - 6);
   const start = Math.max(Math.ceil(height * 0.43), end - Math.floor(height * 0.32));
+  let contrastEdge: number | undefined;
   for (let y = end; y >= start; y--) {
     const after = scores.slice(y, y + 6);
     const before = scores.slice(y - 5, y - 1);
     // Require a sustained light panel and a clear horizontal transition from the photo.
     if (after.every((score) => score >= 0.88) && before.every((score) => score <= 0.58)) {
       while (y > start && scores[y - 1] >= 0.72) y--;
-      return y / height;
+      contrastEdge = y / height;
+      break;
     }
   }
-  return findSubtlePanelEdge(sample, start, end, left, right);
+  return findSubtlePanelEdge(sample, start, end, left, right, contrastEdge);
 }
 
 function findSubtlePanelEdge(
@@ -60,6 +62,7 @@ function findSubtlePanelEdge(
   end: number,
   left: number,
   right: number,
+  contrastEdge?: number,
 ): number | undefined {
   // Compare the same columns across each row, in small sections so local
   // details like a shoelace or label cannot define an edge by themselves.
@@ -86,6 +89,8 @@ function findSubtlePanelEdge(
   const reference = cells[end - 1];
   const distance = (a: number[], b: number[]) =>
     Math.sqrt(a.reduce((sum, value, i) => sum + (value - b[i]) ** 2, 0) / 3);
+  const seam = scanSeam();
+  if (seam !== undefined || contrastEdge !== undefined) return seam ?? contrastEdge;
   let bandStart = end;
   for (let y = end - 1; y >= start; y--) {
     const matches = cells[y].filter((cell, i) => cell.texture <= Math.max(9, reference[i].texture + 3)
@@ -105,4 +110,36 @@ function findSubtlePanelEdge(
     Math.min(...rgb) >= 185 && distance(rgb, panelColors[0]) <= 20,
   );
   if (sectionsWithEdge >= 6 && uniformPanel) return bandStart / height;
+
+  function scanSeam(): number | undefined {
+    const matchesPanel = (cell: typeof reference[number], track: number) =>
+      Math.min(...cell.rgb) >= 185 && distance(cell.rgb, reference[track].rgb) <= 12;
+    const candidates: { y: number; score: number }[] = [];
+    for (let y = start + 2; y <= end - 7; y++) {
+      const panelRows = cells.slice(y + 2, end);
+      if (panelRows.filter((row) => row.filter(matchesPanel).length >= 6).length < panelRows.length * 0.8) continue;
+      const changes = cells[y].map((cell, track) => {
+        const before = cells[y - 2][track];
+        const after = cells[y + 2][track];
+        if (!matchesPanel(after, track) ||
+            distance(after.rgb, cells[y + 4][track].rgb) > 5 ||
+            distance(before.rgb, cells[y - 3][track].rgb) > 6) return 0;
+        const tone = distance(before.rgb, after.rgb);
+        const texture = Math.abs(before.texture - after.texture);
+        return tone >= 5.5 || texture >= 3 ? Math.max(tone, texture * 2) : 0;
+      });
+      if (changes.filter(Boolean).length >= 7) {
+        const adjacent = cells[y - 1].map((cell, track) => {
+          const next = cells[y][track];
+          return Math.max(distance(cell.rgb, next.rgb), Math.abs(cell.texture - next.texture) * 2);
+        });
+        if (adjacent.filter((change) => change >= 3.5).length < 7) continue;
+        candidates.push({ y, score: adjacent.reduce((sum, change) => sum + Math.min(change, 24), 0) });
+      }
+    }
+    const best = candidates.sort((a, b) => b.score - a.score)[0];
+    if (!best || best.score < 24 || candidates.some((candidate) =>
+      Math.abs(candidate.y - best.y) > 4 && candidate.score >= best.score * 0.8)) return;
+    return best.y / height;
+  }
 }
