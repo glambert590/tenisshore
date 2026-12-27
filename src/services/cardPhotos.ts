@@ -2,7 +2,8 @@ import { nativeApi } from "../../modules/tenisshore-native";
 import type { CatalogRepository } from "../data/repository";
 import { cardFooterLimit, findCardPhotoBottom } from "../domain/cardCrop";
 import { completeSplitCard, findSplitPhotoBounds, readProductColumns } from "../domain/splitCards";
-import { readCompactSheet, sheetPhotoRegions } from "../domain/compactCards";
+import { findPriceBadge, hasCompetingPrices, readCompactSheet, sharedFooterPrice, sheetPhotoRegions } from "../domain/compactCards";
+import { readGridCards } from "../domain/gridCards";
 import type { CardLabel } from "../domain/cardLabels";
 import { productKey } from "../domain/catalog";
 import type { CompleteCard, ImportDraft, OcrResult, SavedPhoto } from "../domain/types";
@@ -62,8 +63,24 @@ export async function saveIndependentCards(
   })());
   const regions = columns && bounds && bounds.length === columns.cards.length
     ? columns.cards.map((card, index) => ({ ...card, bounds: bounds[index] }))
-    : readCompactSheet(ocr, sample)?.map((card) => ({ ...card, ocr }));
+    : readGridCards(ocr, sample, labels) ?? readCompactSheet(ocr, sample)?.map((card) => ({ ...card, ocr }));
   if (!regions?.length) return;
+  if (regions.every(({ patch }) => patch.variant && patch.priceCents == null) && !hasCompetingPrices(ocr)) {
+    const scanTop = Math.max(0.67, ...regions.map(({ bounds }) => bounds.bottom + 0.028));
+    if (scanTop < 0.88) {
+      try {
+        const badge = findPriceBadge(sample, scanTop);
+        const bounds = badge ?? { left: 0, top: scanTop, right: 1, bottom: 1 };
+        const footer = await native.recognizePriceFooter?.(uri, [bounds.left, bounds.top, bounds.right, bounds.bottom]);
+        const recovered = footer && sharedFooterPrice(footer, 0);
+        if (recovered !== undefined) {
+          for (const { patch } of regions) patch.priceCents = recovered;
+        }
+      } catch {
+        // Keep the price editable in review if the second reading fails.
+      }
+    }
+  }
   const drafts: ImportDraft[] = [];
   const staged: SavedPhoto[] = [];
   const entries: { card: CompleteCard; preparePhoto: () => Promise<SavedPhoto> }[] = [];
