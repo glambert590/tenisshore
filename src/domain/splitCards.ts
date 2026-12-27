@@ -1,51 +1,70 @@
 import { cardSizeHeadings, readCardLabel, type CardLabel } from "./cardLabels.ts";
-import { cardPrices, normalizeCode, productKey } from "./catalog.ts";
+import { cardPrices, normalizeCode, parseCard, productKey } from "./catalog.ts";
 import { readCardMeasurements } from "./cardSizes.ts";
 import type { ImageSample } from "./cardCrop.ts";
-import type { CompleteCard, OcrResult } from "./types.ts";
+import type { CompleteCard, OcrResult, ProductPatch } from "./types.ts";
 
 export type PhotoBounds = { left: number; top: number; right: number; bottom: number };
 
-export function readSharedPriceCards(ocr: OcrResult, labels: readonly CardLabel[]) {
+export function readProductColumns(ocr: OcrResult, labels: readonly CardLabel[]) {
   if (ocr.width <= 0 || ocr.height <= 0) return;
   const headings = cardSizeHeadings(ocr).sort((a, b) => a.x - b.x);
   if (headings.length < 2 || headings.length > 4) return;
   const first = headings[0];
-  const last = headings[headings.length - 1];
-  const unit = Math.max(first.height, ...headings.map((token) => token.height), 2);
+  const unit = Math.max(...headings.map((token) => token.height), 2);
   if (headings.some((heading, i) =>
     Math.abs(heading.y - first.y) > unit ||
     (i > 0 && heading.x - headings[i - 1].x < ocr.width * 0.16))) return;
-
-  const priceText = ocr.tokens.map((token) => token.text).join(" ");
-  const prices = cardPrices(priceText);
+  const text = ocr.tokens.map((token) => token.text).join(" ");
+  const prices = cardPrices(text);
   const priceMarks = ocr.tokens.filter((token) => /\d.*USD\b|\bUSD\b|\$/i.test(token.text));
-  if (prices.length !== 1 || !priceMarks.length || priceMarks.some((token) => token.y <= Math.max(first.y, last.y) + unit * 1.5)) return;
-
+  const sharedPrice = !/\bANTES\b/i.test(text) && prices.length === 1 && priceMarks.length &&
+    priceMarks.every((token) => token.y > Math.max(...headings.map((h) => h.y)) + unit * 1.5) ? prices[0] : undefined;
   const cutoffs = [0, ...headings.slice(1).map((heading, i) =>
     heading.x - Math.min(unit * 1.5, (heading.x - headings[i].x) * 0.18)), ocr.width];
-  const priceY = Math.min(...priceMarks.map((token) => token.y));
-  const footer = ocr.tokens.filter((token) => token.y >= priceY - unit).map((token) => token.text).join(" ");
-  const footerCm = /TALLAS?\s+EN\s+CM\b/i.test(footer);
-  const cards: CompleteCard[] = [];
+  const footerCm = /TALLAS?\s+EN\s+CM\b/i.test(text);
   const headerRows: number[] = [];
-  for (const [i, heading] of headings.entries()) {
+  const cards = headings.map((heading, i) => {
     const tokens = ocr.tokens.filter((token) =>
       token.x >= cutoffs[i] && token.x + token.width <= cutoffs[i + 1] &&
-      token.y >= heading.y - unit * 4 && token.y < priceY && token.y <= heading.y + unit * 4);
+      token.y >= heading.y - unit * 4 && token.y <= heading.y + unit * 4 &&
+      !priceMarks.includes(token));
     const column = { ...ocr, tokens };
     const label = readCardLabel(column, labels);
+    const legacy = parseCard(tokens.filter((token) => token.y < heading.y - unit * 0.65)
+      .map((token) => token.text).join(" ")).code;
+    headerRows.push(label?.y ?? Math.min(heading.y - unit * 1.5,
+      ...tokens.filter((token) => /^c[oó]digo\b/i.test(token.text)).map((token) => token.y)));
     const measurements = readCardMeasurements(column, footerCm);
-    if (!label?.brand || !measurements) return;
-    cards.push({ code: normalizeCode(label.code), brand: label.brand, priceCents: prices[0], ...measurements });
-    headerRows.push(label.y);
-  }
-  if (cards.some((card) => card.sizeUnit) && cards.some((card) => !card.sizeUnit)) return;
-  if (new Set(cards.map((card) => productKey(card.code, card.brand))).size !== cards.length) return;
+    const patch: ProductPatch = {
+      code: label ? normalizeCode(label.code) : legacy ?? "",
+      ...(label?.brand ? { brand: label.brand } : {}),
+      ...(sharedPrice !== undefined ? { priceCents: sharedPrice } : {}),
+      ...(footerCm ? { sizeUnit: "cm" as const } : {}),
+      ...measurements,
+    };
+    return { patch, ocr: column };
+  });
   return {
     cards, anchors: cutoffs.slice(1, -1).map((x) => x / ocr.width),
     photoLimit: (Math.min(...headerRows) - unit) / ocr.height,
   };
+}
+
+export function completeSplitCard(patch: ProductPatch): CompleteCard | undefined {
+  const { code, brand, priceCents, availableSizes, sizeUnit, variant } = patch;
+  if (!code || !brand?.trim() || priceCents == null || !availableSizes?.length) return;
+  return { code, brand, priceCents, availableSizes, ...(variant ? { variant } : {}), ...(sizeUnit ? { sizeUnit } : {}) };
+}
+
+export function readSharedPriceCards(ocr: OcrResult, labels: readonly CardLabel[]) {
+  const plan = readProductColumns(ocr, labels);
+  if (!plan) return;
+  const cards = plan.cards.map(({ patch }) => completeSplitCard(patch));
+  if (!cards.every((card) => card !== undefined)) return;
+  if (cards.some((card) => card.sizeUnit) && cards.some((card) => !card.sizeUnit)) return;
+  if (new Set(cards.map((card) => productKey(card.code, card.brand, card.variant))).size !== cards.length) return;
+  return { ...plan, cards };
 }
 
 export function findSplitPhotoBounds(

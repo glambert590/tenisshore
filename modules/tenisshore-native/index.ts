@@ -6,6 +6,7 @@ export interface NativeApi {
   verifyUpdateApk(uri: string, expectedHash: string): Promise<boolean>;
   installUpdateApk(uri: string): Promise<boolean>;
   openUpdatePermission(): Promise<void>;
+  sampleProductSheet?(uri: string): Promise<ImageSample>;
   sampleCardPhoto?(uri: string): Promise<ImageSample>;
   recognize(uri: string): Promise<OcrResult>;
   photoSignature(uri: string): Promise<{ aspect: number; pixels: number[] }>;

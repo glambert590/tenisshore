@@ -12,8 +12,14 @@ export function normalizeCode(raw: string): string {
   return code;
 }
 
-export function productKey(code: string, brand?: string | null): string {
-  return JSON.stringify([normalizeCode(code), brand?.trim().replace(/\s+/g, " ").normalize("NFC").toLowerCase() ?? ""]);
+export function productKey(code: string, brand?: string | null, variant?: string): string {
+  const identity = [normalizeCode(code), brand?.trim().replace(/\s+/g, " ").normalize("NFC").toLowerCase() ?? ""];
+  if (variant) identity.push(normalizeCode(variant));
+  return JSON.stringify(identity);
+}
+
+export function displayCode({ code, variant }: { code: string; variant?: string }): string {
+  return variant ? `${code} · ${variant}` : code;
 }
 
 export function parsePrice(raw: string): number {
@@ -192,6 +198,7 @@ export function blankProduct(code: string): Product {
 export function validateProduct(p: Product): Product {
   if (p.verified !== undefined && typeof p.verified !== "boolean")
     throw new Error("Verificación inválida.");
+  if (p.variant !== undefined && normalizeCode(p.variant) !== p.variant) throw new Error("Subcódigo inválido.");
   if (normalizeCode(p.code) !== p.code)
     throw new Error("Código sin normalizar.");
   if (p.brand !== null && (typeof p.brand !== "string" || !p.brand.trim()))
@@ -254,7 +261,7 @@ export function validateBackup(value: unknown): BackupManifest {
   const products = value.products.map((raw) => {
     if (!raw || typeof raw !== "object") throw new Error("Producto inválido.");
     const p = validateProduct(raw as Product);
-    const key = productKey(p.code, p.brand);
+    const key = productKey(p.code, p.brand, p.variant);
     if (seen.has(key)) throw new Error(`Código y marca duplicados: ${p.code}.`);
     seen.add(key);
     return p;

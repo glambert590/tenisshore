@@ -1,7 +1,10 @@
 import { nativeApi } from "../../modules/tenisshore-native";
 import type { CatalogRepository } from "../data/repository";
 import { cardFooterLimit, findCardPhotoBottom } from "../domain/cardCrop";
-import { findSplitPhotoBounds, type readSharedPriceCards } from "../domain/splitCards";
+import { completeSplitCard, findSplitPhotoBounds, readProductColumns } from "../domain/splitCards";
+import { readCompactSheet, sheetPhotoRegions } from "../domain/compactCards";
+import type { CardLabel } from "../domain/cardLabels";
+import { productKey } from "../domain/catalog";
 import type { CompleteCard, ImportDraft, OcrResult, SavedPhoto } from "../domain/types";
 import { photoUri, removeFile, savePhoto } from "./files";
 
@@ -40,24 +43,57 @@ export async function saveImportedCard(
   }
 }
 
-export async function saveSplitCards(
-  repo: CatalogRepository,
-  uri: string,
-  plan: NonNullable<ReturnType<typeof readSharedPriceCards>>,
-): Promise<("created" | "updated")[] | undefined> {
-  const sample = await nativeApi().sampleCardPhoto?.(uri);
-  const photos = sample && findSplitPhotoBounds(sample, plan);
-  if (!photos || photos.length !== plan.cards.length) return;
+export async function saveIndependentCards(
+  repo: CatalogRepository, uri: string, ocr: OcrResult, labels: readonly CardLabel[], makeId: () => string,
+) {
+  const native = nativeApi();
+  const sample = await native.sampleProductSheet?.(uri) ?? await native.sampleCardPhoto?.(uri);
+  if (!sample) return;
+  const columns = readProductColumns(ocr, labels);
+  const bounds = columns && (findSplitPhotoBounds(sample, columns) ?? (() => {
+    const boxes = sheetPhotoRegions(sample, columns.photoLimit, 0, 21).sort((a, b) => a.left - b.left);
+    if (boxes.length !== columns.cards.length || boxes.some((box, i) =>
+      (i > 0 && box.left < boxes[i - 1].right) || box.bottom >= sample.height * columns.photoLimit - 2 ||
+      box.right - box.left < sample.width * 0.15)) return;
+    return boxes.map((box) => ({
+      left: Math.max(0, box.left - 1) / sample.width, right: Math.min(sample.width, box.right + 1) / sample.width,
+      top: Math.max(0, box.top - 1) / sample.height, bottom: (box.bottom + 1) / sample.height,
+    }));
+  })());
+  const regions = columns && bounds && bounds.length === columns.cards.length
+    ? columns.cards.map((card, index) => ({ ...card, bounds: bounds[index] }))
+    : readCompactSheet(ocr, sample)?.map((card) => ({ ...card, ocr }));
+  if (!regions?.length) return;
+  const drafts: ImportDraft[] = [];
   const staged: SavedPhoto[] = [];
+  const entries: { card: CompleteCard; preparePhoto: () => Promise<SavedPhoto> }[] = [];
+  const counts = new Map<string, number>();
+  for (const { patch } of regions) {
+    const card = completeSplitCard(patch);
+    if (!card) continue;
+    const key = productKey(card.code, card.brand, card.variant);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
   try {
-    return await repo.saveCompleteCards(plan.cards.map((card, i) => ({
-      card,
-      preparePhoto: async () => {
-        const photo = await savePhoto(uri, photos[i]);
+    for (const region of regions) {
+      const preparePhoto = async () => {
+        const photo = await savePhoto(uri, region.bounds);
         staged.push(photo);
         return photo;
-      },
-    })));
+      };
+      const card = completeSplitCard(region.patch);
+      if (card && counts.get(productKey(card.code, card.brand, card.variant)) === 1) {
+        entries.push({ card, preparePhoto });
+      } else {
+        drafts.push({
+          id: makeId(), kind: "card", imageUri: uri, ocr: region.ocr,
+          columns: [], rows: [], cells: [], reviewed: false, splitProduct: true,
+          patch: { ...region.patch, ...await preparePhoto() },
+        });
+      }
+    }
+    const outcomes = await repo.saveCompleteCards(entries, undefined, drafts);
+    return { outcomes, drafts };
   } catch (error) {
     await Promise.allSettled(staged.flatMap((photo) =>
       [photo.photoPath, photo.thumbnailPath].map((path) => removeFile(photoUri(path)!))));
