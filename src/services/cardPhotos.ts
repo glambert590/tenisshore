@@ -2,7 +2,7 @@ import { nativeApi } from "../../modules/tenisshore-native";
 import type { CatalogRepository } from "../data/repository";
 import { cardFooterLimit, findCardPhotoBottom } from "../domain/cardCrop";
 import { completeSplitCard, findColumnPhotoBounds, readProductColumns } from "../domain/splitCards";
-import { findPriceBadges, hasCompetingPrices, readCompactSheet, sharedFooterPrice, sheetPhotoRegions } from "../domain/compactCards";
+import { findPriceBadges, hasCompetingPrices, readCompactSheet, sharedFooterPrice } from "../domain/compactCards";
 import { readGridCards } from "../domain/gridCards";
 import type { CardLabel } from "../domain/cardLabels";
 import { productKey } from "../domain/catalog";
