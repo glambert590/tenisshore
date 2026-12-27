@@ -153,6 +153,16 @@ export class CatalogRepository {
       for (const id of ids) await this.db.run("DELETE FROM drafts WHERE id = ?", [id]);
     }));
   }
+  repairPrimaryPhoto(code: string, brand: string, crop: (path: string) => Promise<SavedPhoto | undefined>): Promise<void> {
+    return this.exclusive(async () => {
+      const [row] = await this.db.all<{ payload: string }>("SELECT payload FROM products WHERE code = ?", [productKey(code, brand)]);
+      if (!row) return;
+      const product = JSON.parse(row.payload) as Product;
+      if (!product.photoPath) return;
+      const photo = await crop(product.photoPath);
+      if (photo) await this.transaction(() => this.put({ ...product, ...photo }));
+    });
+  }
   applyVerifiedCardStock(code: string, priceCents?: number, availableSizes?: number[], brand?: string): Promise<boolean> {
     return this.exclusive(async () => {
       if (!brand?.trim()) return false;

@@ -85,6 +85,7 @@ export interface ImageImportPorts {
   saveIndependentCards?(uri: string, ocr: OcrResult, labels: readonly CardLabel[]): Promise<{
     outcomes: ("created" | "updated")[]; drafts: ImportDraft[];
   } | undefined>;
+  repairMatchingPhoto?(code: string, brand: string, image: string, ocr: OcrResult): Promise<void>;
   discardImage?(uri: string): Promise<void>;
   makeId(): string;
   saveDraft(draft: ImportDraft): Promise<void>;
@@ -190,7 +191,10 @@ export async function pickAndImportImages(
         try {
           const outcome = await ports.saveCompleteCard({ code, brand, priceCents: price, availableSizes, sizeUnit: measurements?.sizeUnit }, imageUri, ocr);
           if (outcome === "created") created++;
-          else updated++;
+          else {
+            updated++;
+            await ports.repairMatchingPhoto?.(code, brand, imageUri, ocr).catch(() => undefined);
+          }
           await ports.discardImage?.(imageUri).catch(() => undefined);
           continue;
         } catch {
@@ -202,6 +206,7 @@ export async function pickAndImportImages(
         await ports.applyVerifiedStock?.(code, price, availableSizes, brand)
       ) {
         updated++;
+        await ports.repairMatchingPhoto?.(code, brand, imageUri, ocr).catch(() => undefined);
         if (price === undefined || availableSizes === undefined) {
           const missing = [availableSizes === undefined && "tallas", price === undefined && "precio"].filter(Boolean);
           notices.push(`${code}: se conservaron los datos anteriores de ${missing.join(" y ")}.`);
