@@ -275,3 +275,19 @@ test("keeps the inline editor and draft open when saving fails", async () => {
     dialog.mockRestore();
   }
 });
+
+
+test("the next sibling editor opens with the already confirmed brand", async () => {
+  const shared = {
+    ...draft, splitProduct: true,
+    patch: { code: "69", variant: "01", brand: "Nike", priceCents: 2500, availableSizes: [40], photoPath: "photos/one.jpg" },
+  };
+  const next = { ...shared, id: "next", patch: { ...shared.patch, variant: "02", brand: undefined } };
+  mockRepo.listDrafts.mockResolvedValue([shared, next]);
+  await renderAsync(<ImportsScreen />);
+  await fireEventAsync.press(await screen.findByRole("button", { name: /69 · 01 pendiente/ }));
+  await fireEventAsync.press(screen.getByRole("button", { name: "Confirmar revisión de ficha" }));
+  expect(screen.getByText(/Marca completada en 1 ficha pendiente/)).toBeTruthy();
+  await fireEventAsync.press(screen.getByRole("button", { name: /69 · 02 pendiente/ }));
+  expect(screen.getByDisplayValue("Nike")).toBeTruthy();
+});
