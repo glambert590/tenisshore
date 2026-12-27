@@ -1,5 +1,7 @@
 package expo.modules.tenisshore
 
+import android.content.Intent
+import android.content.pm.PackageInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -7,7 +9,11 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
+import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -16,6 +22,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
 import java.net.URI
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -23,6 +30,8 @@ import java.util.zip.ZipOutputStream
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+
+class UpdateFileProvider : FileProvider()
 
 class TenisshoreModule : Module() {
   private val context get() = requireNotNull(appContext.reactContext)
@@ -32,6 +41,18 @@ class TenisshoreModule : Module() {
     require(allowed.any { file.path == it || file.path.startsWith(it + File.separator) }) { "El archivo debe estar en el almacenamiento privado de la app." }
     return file
   }
+  private fun updateFile(uri: String): File {
+    val file = localFile(uri)
+    require(file.parentFile == File(context.cacheDir, "updates").canonicalFile && file.isFile) {
+      "La APK debe estar en la carpeta privada de actualizaciones."
+    }
+    return file
+  }
+
+  @Suppress("DEPRECATION")
+  private fun packageVersion(info: PackageInfo): Long =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
+
   private fun output(extension: String): File = File(context.cacheDir, "tenisshore-${UUID.randomUUID()}.$extension")
   private fun bitmap(uri: String, edge: Int = 3000): Bitmap {
     val file = localFile(uri)
@@ -52,6 +73,46 @@ class TenisshoreModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("TenisshoreNative")
+
+    AsyncFunction("verifyUpdateApk") { uri: String, expected: String ->
+      val hash = MessageDigest.getInstance("SHA-256")
+      updateFile(uri).inputStream().use { input ->
+        val buffer = ByteArray(64 * 1024)
+        var count = input.read(buffer)
+        while (count != -1) {
+          hash.update(buffer, 0, count)
+          count = input.read(buffer)
+        }
+      }
+      hash.digest().joinToString("") { "%02x".format(it) }.equals(expected, ignoreCase = true)
+    }
+
+    AsyncFunction("openUpdatePermission") {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+      }
+      Unit
+    }
+
+    AsyncFunction("installUpdateApk") { uri: String ->
+      val file = updateFile(uri)
+      val packageManager = context.packageManager
+      val archive = packageManager.getPackageArchiveInfo(file.path, 0)
+      val installed = packageManager.getPackageInfo(context.packageName, 0)
+      require(archive != null && archive.packageName == context.packageName && packageVersion(archive) > packageVersion(installed)) {
+        "El archivo no es una versión nueva de Tenisshore para este teléfono."
+      }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+        false
+      } else {
+        val content = FileProvider.getUriForFile(context, "${context.packageName}.tenisshore.updates", file)
+        context.startActivity(Intent(Intent.ACTION_VIEW)
+          .setDataAndType(content, "application/vnd.android.package-archive")
+          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        true
+      }
+    }
 
     AsyncFunction("photoSignature") { uri: String ->
       val source = bitmap(uri, 160)
