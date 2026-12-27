@@ -1,26 +1,61 @@
 import { nativeApi } from "../../modules/tenisshore-native";
 import type { CatalogRepository } from "../data/repository";
-import { cardFooterLimit, findCardPhotoBottom } from "../domain/cardCrop";
+import { cardFooterLimit, findCardPhotoBottom, findFramedCardBottom } from "../domain/cardCrop";
 import { completeSplitCard, findColumnPhotoBounds, readProductColumns } from "../domain/splitCards";
 import { findPriceBadges, hasCompetingPrices, readCompactSheet, sharedFooterPrice } from "../domain/compactCards";
 import { readGridCards } from "../domain/gridCards";
 import type { CardLabel } from "../domain/cardLabels";
+import { samePhoto } from "../domain/importBatch";
 import { productKey } from "../domain/catalog";
 import type { CompleteCard, ImportDraft, OcrResult, SavedPhoto } from "../domain/types";
 import { photoUri, removeFile, savePhoto } from "./files";
 
-export async function saveCardPhoto(uri: string, ocr: OcrResult): Promise<SavedPhoto> {
+async function detectCardBottom(uri: string, ocr: OcrResult): Promise<number | undefined> {
   const limit = cardFooterLimit(ocr);
   let bottom: number | undefined;
   if (limit !== undefined) {
     try {
-      const sample = await nativeApi().sampleCardPhoto?.(uri);
+      const native = nativeApi();
+      const sample = await native.sampleCardPhoto?.(uri);
       if (sample) bottom = findCardPhotoBottom(sample, limit);
+      if (bottom === undefined) {
+        const large = await native.sampleProductSheet?.(uri);
+        if (large) bottom = findCardPhotoBottom(large, limit) ?? findFramedCardBottom(ocr, large);
+      }
     } catch {
       // A photo can still be saved if the edge cannot be detected.
     }
   }
+  return bottom;
+}
+
+export async function saveCardPhoto(uri: string, ocr: OcrResult): Promise<SavedPhoto> {
+  const bottom = await detectCardBottom(uri, ocr);
   return bottom === undefined ? savePhoto(uri) : savePhoto(uri, bottom);
+}
+
+export async function repairMatchingCardPhoto(
+  repo: CatalogRepository, code: string, brand: string, original: string, ocr: OcrResult,
+) {
+  let staged: SavedPhoto | undefined;
+  try {
+    await repo.repairPrimaryPhoto(code, brand, async (path) => {
+      const existing = photoUri(path)!;
+      const native = nativeApi();
+      const [saved, incoming] = await Promise.all([
+        native.photoSignature(existing), native.photoSignature(original),
+      ]);
+      if (!samePhoto(saved, incoming)) return;
+      const bottom = await detectCardBottom(existing, ocr);
+      if (bottom === undefined) return;
+      staged = await savePhoto(existing, bottom);
+      return staged;
+    });
+  } catch {
+    if (staged) {
+      await Promise.allSettled([staged.photoPath, staged.thumbnailPath].map((path) => removeFile(photoUri(path)!)));
+    }
+  }
 }
 
 export async function saveImportedCard(
