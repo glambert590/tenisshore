@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defaultCardLabels } from "../src/domain/cardLabels.ts";
-import { findPriceBadge, hasCompetingPrices, sharedFooterPrice } from "../src/domain/compactCards.ts";
+import { findPriceBadges, hasCompetingPrices, sharedFooterPrice } from "../src/domain/compactCards.ts";
 import { readGridCards } from "../src/domain/gridCards.ts";
 import type { OcrToken } from "../src/domain/types.ts";
 
@@ -53,7 +53,19 @@ test("locates the warm currency badge and accepts a slashed zero read as @", () 
     const x = i % width, y = Math.floor(i / width);
     return x >= 23 && x < 43 && y >= 126 && y < 137 ? 0x9c6145 : 0xf0ece3;
   });
-  const badge = findPriceBadge({ width, height, pixels }, 0.67);
+  const [badge] = findPriceBadges({ width, height, pixels }, 0.67);
   assert.ok(badge && badge.top < 0.8 && badge.bottom < 0.88);
   assert.equal(sharedFooterPrice({ ...ocr, tokens: [t("3@USD", 80, 30, 135)] }, 0), 3000);
+});
+
+test("keeps the price badge separate from the nearby unit legend", () => {
+  const width = 240, height = 320;
+  const pixels = Array.from({ length: width * height }, (_, i) => {
+    const x = i % width, y = Math.floor(i / width);
+    return ((x >= 36 && x < 105) || (x >= 125 && x < 222)) && y >= 278 && y < 293
+      ? 0xa06c49 : 0xf4efe9;
+  });
+  const badges = findPriceBadges({ width, height, pixels }, 0.73);
+  assert.equal(badges.length, 2);
+  assert.ok(badges[0].right < badges[1].left);
 });

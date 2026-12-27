@@ -116,36 +116,41 @@ export function hasCompactLabels(ocr: OcrResult): boolean {
     ocr.tokens.some((token) => tagPattern.test(token.text.trim()));
 }
 
-export function findPriceBadge({ width, height, pixels }: ImageSample, minTop: number): PhotoBounds | undefined {
+export function findPriceBadges({ width, height, pixels }: ImageSample, minTop: number): PhotoBounds[] {
   const warm = (rgb: number) => {
     const r = (rgb >>> 16) & 255, g = (rgb >>> 8) & 255, b = rgb & 255;
     return r - g >= 24 && g - b >= 13 && r >= 95 && r <= 220;
   };
   const start = Math.floor(height * minTop);
-  const rows: { y: number; left: number; right: number }[] = [];
+  const allRows: { y: number; left: number; right: number }[][] = [];
+  const gap = Math.max(1, Math.floor(width * 0.027));
   for (let y = start; y < height; y++) {
-    let left = width, right = 0, count = 0;
+    let left = -1, right = -1, count = 0;
+    const append = () => {
+      if (count < width * 0.13 || right - left > width * 0.58 || count < (right - left) * 0.59) return;
+      const group = allRows.find((rows) => {
+        const last = rows[rows.length - 1];
+        return y - last.y === 1 && Math.min(last.right, right) - Math.max(last.left, left) >=
+          Math.min(last.right - last.left, right - left) * 0.6;
+      });
+      const row = { y, left, right };
+      if (group) group.push(row);
+      else allRows.push([row]);
+    };
     for (let x = 0; x < width; x++) {
       if (!warm(pixels[y * width + x])) continue;
-      left = Math.min(left, x); right = x + 1; count++;
+      if (left < 0 || x - right > gap) {
+        if (left >= 0) append();
+        left = x; count = 0;
+      }
+      right = x + 1; count++;
     }
-    if (count >= width * 0.13 && right - left <= width * 0.58 && count >= (right - left) * 0.63) rows.push({ y, left, right });
+    if (left >= 0) append();
   }
-  const groups: typeof rows[] = [];
-  for (const row of rows) {
-    const last = groups[groups.length - 1];
-    if (last && row.y <= last[last.length - 1].y + 1) last.push(row);
-    else groups.push([row]);
-  }
-  const candidates = groups.filter((group) => group.length >= height * 0.027 && group.length <= height * 0.12);
-  if (candidates.length !== 1) return;
-  const [badge] = candidates;
-  const left = Math.min(...badge.map((row) => row.left));
-  const right = Math.max(...badge.map((row) => row.right));
-  return {
-    left: Math.max(0, left - 2) / width,
-    right: Math.min(width, right + 2) / width,
+  return allRows.filter((group) => group.length >= height * 0.027 && group.length <= height * 0.12).map((badge) => ({
+    left: Math.max(0, Math.min(...badge.map((row) => row.left)) - 2) / width,
+    right: Math.min(width, Math.max(...badge.map((row) => row.right)) + 2) / width,
     top: Math.max(start, badge[0].y - 2) / height,
     bottom: Math.min(height, badge[badge.length - 1].y + 3) / height,
-  };
+  }));
 }
