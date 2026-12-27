@@ -21,7 +21,10 @@ import {
   reportError,
   useUi,
 } from "../src/components/ui";
-const version = config.expo.version;
+const isPreview = process.env.EXPO_PUBLIC_TENISSHORE_PREVIEW === "1";
+const version = isPreview
+  ? process.env.EXPO_PUBLIC_TENISSHORE_PREVIEW_VERSION ?? `${config.expo.version}-prueba.1`
+  : config.expo.version;
 
 export default function SettingsScreen() {
   const { styles, colors } = useUi();
@@ -186,13 +189,19 @@ export default function SettingsScreen() {
           ))}
         </View>
       </Panel>
-      <Panel title="Actualizaciones">
-        {readyApk && (
-          <Button title="Instalar actualización" onPress={() => retryInstall(readyApk)} disabled={busy} />
-        )}
-        <Button title="Actualizar" onPress={checkUpdate} secondary={!!readyApk} disabled={busy} />
-        {!!updateStatus && <Text accessibilityLiveRegion="polite" style={styles.note}>{updateStatus}</Text>}
-      </Panel>
+      {isPreview ? (
+        <Panel title="Compilación de prueba">
+          <Text style={styles.note}>Esta aplicación usa un catálogo propio. Instala una APK de prueba más reciente para actualizarla.</Text>
+        </Panel>
+      ) : (
+        <Panel title="Actualizaciones">
+          {readyApk && (
+            <Button title="Instalar actualización" onPress={() => retryInstall(readyApk)} disabled={busy} />
+          )}
+          <Button title="Actualizar" onPress={checkUpdate} secondary={!!readyApk} disabled={busy} />
+          {!!updateStatus && <Text accessibilityLiveRegion="polite" style={styles.note}>{updateStatus}</Text>}
+        </Panel>
+      )}
       <Panel title="Copias de seguridad">
       <Text style={styles.subtitle}>
         Los datos están en este teléfono. Guarda una copia fuera de la app antes
