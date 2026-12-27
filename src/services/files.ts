@@ -1,3 +1,4 @@
+import type { PhotoBounds } from "../domain/splitCards";
 import * as FS from "expo-file-system/legacy";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import { uuid } from "expo-modules-core";
@@ -40,7 +41,7 @@ export async function keepImage(
 }
 export async function savePhoto(
   uri: string,
-  photoBottom?: number,
+  crop?: number | PhotoBounds,
 ): Promise<{ photoPath: string; thumbnailPath: string }> {
   await ensureFolders();
   const id = uuid.v4();
@@ -50,18 +51,16 @@ export async function savePhoto(
   try {
     const source = await manipulateAsync(uri, [], { compress: 0.9, format: SaveFormat.JPEG });
     temporary.push(source.uri);
-    const height = photoBottom === undefined ? source.height : Math.max(1, Math.floor(source.height * photoBottom));
+    const bounds = typeof crop === "number" ? { left: 0, top: 0, right: 1, bottom: crop } : crop;
+    const originX = Math.floor(source.width * (bounds?.left ?? 0));
+    const originY = Math.floor(source.height * (bounds?.top ?? 0));
+    const width = Math.max(1, Math.floor(source.width * (bounds?.right ?? 1)) - originX);
+    const height = Math.max(1, Math.floor(source.height * (bounds?.bottom ?? 1)) - originY);
     const main = await manipulateAsync(
       source.uri,
       [
-        ...(height < source.height
-          ? [{ crop: { originX: 0, originY: 0, width: source.width, height } }]
-          : []),
-        {
-          resize: source.width >= height
-            ? { width: Math.min(1400, source.width) }
-            : { height: Math.min(1400, height) },
-        },
+        ...(bounds ? [{ crop: { originX, originY, width, height } }] : []),
+        { resize: width >= height ? { width: Math.min(1400, width) } : { height: Math.min(1400, height) } },
       ],
       { compress: 0.88, format: SaveFormat.JPEG },
     );

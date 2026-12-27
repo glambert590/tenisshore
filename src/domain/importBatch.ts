@@ -1,3 +1,4 @@
+import { readSharedPriceCards } from "./splitCards.ts";
 import { hasMultipleCardHeadings, defaultCardLabels, readCardLabel } from "./cardLabels.ts";
 import type { CardLabel } from "./cardLabels.ts";
 import { cardPrices, normalizeCode, parseCard } from "./catalog.ts";
@@ -79,6 +80,7 @@ export interface ImageImportPorts {
   referenceUri?(product: Product): string | null;
   applyVerifiedStock?(code: string, priceCents?: number, sizes?: number[], brand?: string): Promise<boolean>;
   saveCompleteCard?(card: CompleteCard, uri: string, ocr: OcrResult): Promise<"created" | "updated">;
+  saveSplitCards?(uri: string, plan: NonNullable<ReturnType<typeof readSharedPriceCards>>): Promise<("created" | "updated")[] | undefined>;
   discardImage?(uri: string): Promise<void>;
   makeId(): string;
   saveDraft(draft: ImportDraft): Promise<void>;
@@ -141,6 +143,20 @@ export async function pickAndImportImages(
       const prices = cardPrices(normalized);
       const price = prices.length && prices.every((n) => n === prices[0]) ? prices[0] : undefined;
       const multiple = kind === "card" && hasMultipleCardHeadings(ocr);
+      if (multiple && ports.saveSplitCards) {
+        try {
+          const plan = readSharedPriceCards(ocr, labels);
+          const saved = plan && await ports.saveSplitCards(imageUri, plan);
+          if (saved) {
+            created += saved.filter((outcome) => outcome === "created").length;
+            updated += saved.filter((outcome) => outcome === "updated").length;
+            await ports.discardImage?.(imageUri).catch(() => undefined);
+            continue;
+          }
+        } catch {
+          // The source image stays available for review if splitting or saving fails.
+        }
+      }
       const legacy = explicitCode && (normalized.match(/\bCODIGO\b/gi) ?? []).length === 1
         ? normalizeCode(explicitCode[1]) : undefined;
       const header = kind === "card" && !multiple && !legacy ? readCardLabel(ocr, labels) : undefined;

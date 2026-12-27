@@ -22,6 +22,24 @@ export function parseSizeList(value: string): number[] | undefined {
 }
 
 export function readCardSizes(ocr: OcrResult): number[] | undefined {
+  return parseSizeList(readCardSizeText(ocr) ?? "");
+}
+
+export function readCardMeasurements(ocr: OcrResult, sharedCm = false): { availableSizes: number[]; sizeUnit?: "cm" } | undefined {
+  const text = readCardSizeText(ocr) ?? "";
+  const cm = sharedCm || /\bCM\s*$/i.test(text);
+  if (cm) {
+    const values = text.replace(/\bCM\s*$/i, "").trim().split(/[\s;]+/);
+    if (values.some((value) => !/^\d+(?:[.,]\d{1,2})?$/.test(value))) return;
+    const availableSizes = [...new Set(values.map((value) => Number(value.replace(",", "."))))].sort((a, b) => a - b);
+    if (availableSizes.some((value) => value <= 0 || value > 40)) return;
+    return { availableSizes, sizeUnit: "cm" };
+  }
+  const availableSizes = parseSizeList(text);
+  if (availableSizes) return { availableSizes };
+}
+
+export function readCardSizeText(ocr: OcrResult): string | undefined {
   // Use geometry so a price in the adjacent column is never read as a shoe size.
   const headings = cardSizeHeadings(ocr);
   if (headings.length !== 1) return;
@@ -63,5 +81,5 @@ export function readCardSizes(ocr: OcrResult): number[] | undefined {
     if (/^(?:tienda|precio|c[oó]digo)\b/i.test(text)) break;
     sections.push(text);
   }
-  return parseSizeList(sections.join(" "));
+  return sections.join(" ").trim();
 }

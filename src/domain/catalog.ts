@@ -73,6 +73,7 @@ export function applyRows(
   const ownRows = rows.filter((r) => normalizeCode(r.code) === product.code);
   const issues = reviewIssues(ownRows);
   if (issues.length) throw new Error(issues.join("\n"));
+  if (product.sizeUnit === "cm") return product;
   const sizes = new Set(product.availableSizes);
   for (const row of ownRows) {
     sizes.delete(row.baseSize);
@@ -103,7 +104,7 @@ export function filterProducts(
             filters.code.trim().replace(",", ".").toLocaleLowerCase(),
           )) &&
       (filters.size === undefined ||
-        (p.availabilityKnown && p.availableSizes.includes(filters.size))),
+        (p.sizeUnit !== "cm" && p.availabilityKnown && p.availableSizes.includes(filters.size))),
   );
 }
 
@@ -200,11 +201,12 @@ export function validateProduct(p: Product): Product {
     (!Number.isSafeInteger(p.priceCents) || p.priceCents < 0)
   )
     throw new Error("Precio inválido.");
+  if (p.sizeUnit !== undefined && p.sizeUnit !== "cm") throw new Error("Unidad de talla inválida.");
   if (
     !Array.isArray(p.availableSizes) ||
     p.availableSizes.some(
       (s) =>
-        !Number.isFinite(s) || s <= 0 || s > 100 || !Number.isInteger(s * 2),
+        !Number.isFinite(s) || s <= 0 || (p.sizeUnit === "cm" ? s > 40 : s > 100 || !Number.isInteger(s * 2)),
     ) ||
     new Set(p.availableSizes).size !== p.availableSizes.length
   )
