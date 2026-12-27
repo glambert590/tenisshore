@@ -163,7 +163,7 @@ export function findFramedCardBottom(ocr: OcrResult, sample: ImageSample): numbe
   const endX = Math.min(width, Math.floor(heading.x * width / ocr.width + width * 0.34));
   const rgb = (pixel: number) => [(pixel >>> 16) & 255, (pixel >>> 8) & 255, pixel & 255];
   const light = (x: number, y: number) => (pixels[y * width + x] >>> 8) & 255;
-  const frameRows = [];
+  const frameRows: number[] = [];
   for (let y = Math.max(3, labelY - Math.ceil(height * 0.055)); y < Math.min(height - 3, sizeY); y++) {
     let strokes = 0;
     for (let x = startX; x < endX; x++) {
