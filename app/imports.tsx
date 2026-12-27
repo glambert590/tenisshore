@@ -17,6 +17,7 @@ import {
   editDraftPrice,
   editDraftBrand,
   inheritConfirmedBrand,
+  prepareInheritedCards,
 } from "../src/domain/draft";
 import { keepImage, photoUri, removeFile, savePhoto } from "../src/services/files";
 import { PhotoViewer } from "../src/components/PhotoViewer";
@@ -190,16 +191,21 @@ export default function ImportsScreen() {
       if (!patch.photoPath) photo = await saveCardPhoto(draft.imageUri, draft.ocr);
       const brand = patch.brand!;
       const product = { ...patch, ...photo, verified: true };
-      const inherited = drafts.filter((item) => inheritConfirmedBrand(item, draft, brand) !== item).length;
-      if (inherited) await repo.applyImport([product], [], [draft.id], { source: draft, brand });
-      else await repo.applyImport([product], [], [draft.id]);
-      setDrafts((old) => old.filter((item) => item.id !== draft.id)
+      const { ready, pending } = prepareInheritedCards(drafts, draft, product);
+      const applied = [draft.id, ...ready.map((entry) => entry.id)];
+      if (pending) await repo.applyImport([product, ...ready.map((entry) => entry.patch)], [], applied, { source: draft, brand });
+      else await repo.applyImport([product, ...ready.map((entry) => entry.patch)], [], applied);
+      const appliedIds = new Set(applied);
+      setDrafts((old) => old.filter((item) => !appliedIds.has(item.id))
         .map((item) => inheritConfirmedBrand(item, draft, brand)));
       setActiveId(null);
       setCrop(false);
       setKnownBrands((old) => [...new Set([...old, brand])].sort());
-      setConfirmation(`Ficha ${displayCode(patch)} guardada en el catálogo.` +
-        (inherited ? ` Marca completada en ${inherited} ${inherited === 1 ? "ficha pendiente" : "fichas pendientes"}.` : ""));
+      const summary = ready.length
+        ? `Se guardaron ${applied.length} fichas de esta foto.`
+        : `Ficha ${displayCode(patch)} guardada en el catálogo.`;
+      setConfirmation(summary + (pending
+        ? ` Marca completada en ${pending} ${pending === 1 ? "ficha pendiente" : "fichas pendientes"}.` : ""));
     } catch (error) {
       if (photo) {
         await Promise.allSettled([photo.photoPath, photo.thumbnailPath].map((path) => removeFile(photoUri(path)!)));

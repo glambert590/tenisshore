@@ -282,12 +282,32 @@ test("the next sibling editor opens with the already confirmed brand", async () 
     ...draft, splitProduct: true,
     patch: { code: "69", variant: "01", brand: "Nike", priceCents: 2500, availableSizes: [40], photoPath: "photos/one.jpg" },
   };
-  const next = { ...shared, id: "next", patch: { ...shared.patch, variant: "02", brand: undefined } };
+  const next = { ...shared, id: "next", patch: { ...shared.patch, variant: "02", brand: undefined, priceCents: undefined } };
   mockRepo.listDrafts.mockResolvedValue([shared, next]);
   await renderAsync(<ImportsScreen />);
   await fireEventAsync.press(await screen.findByRole("button", { name: /69 · 01 pendiente/ }));
   await fireEventAsync.press(screen.getByRole("button", { name: "Confirmar revisión de ficha" }));
   expect(screen.getByText(/Marca completada en 1 ficha pendiente/)).toBeTruthy();
   await fireEventAsync.press(screen.getByRole("button", { name: /69 · 02 pendiente/ }));
+  expect(screen.getByDisplayValue("Nike")).toBeTruthy();
+});
+
+test("confirmation saves complete siblings and prefills only the incomplete siblings", async () => {
+  const shared: ImportDraft = {
+    ...draft, splitProduct: true,
+    patch: { code: "69", variant: "01", brand: "Nike", priceCents: 2500, availableSizes: [40], photoPath: "photos/one.jpg" },
+  };
+  const ready = { ...shared, id: "ready", patch: { ...shared.patch, variant: "02", brand: undefined, photoPath: "photos/two.jpg" } };
+  const pending = { ...shared, id: "pending", patch: { ...shared.patch, variant: "03", brand: undefined, priceCents: undefined } };
+  mockRepo.listDrafts.mockResolvedValue([shared, ready, pending]);
+  await renderAsync(<ImportsScreen />);
+  await fireEventAsync.press(await screen.findByRole("button", { name: /69 · 01 pendiente/ }));
+  await fireEventAsync.press(screen.getByRole("button", { name: "Confirmar revisión de ficha" }));
+  expect(mockRepo.applyImport).toHaveBeenCalledWith([
+    { ...shared.patch, verified: true }, { ...ready.patch, brand: "Nike", verified: true },
+  ], [], [shared.id, ready.id], { source: shared, brand: "Nike" });
+  expect(screen.queryByText(/69 · 02 pendiente/)).toBeNull();
+  expect(screen.getByText(/Se guardaron 2 fichas/)).toBeTruthy();
+  await fireEventAsync.press(screen.getByRole("button", { name: /69 · 03 pendiente/ }));
   expect(screen.getByDisplayValue("Nike")).toBeTruthy();
 });
