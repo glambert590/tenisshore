@@ -2,11 +2,13 @@ import { useFocusEffect } from "expo-router";
 import type { CardLabel } from "../src/domain/cardLabels";
 import { labelKey } from "../src/domain/cardLabels";
 import { useCallback, useState } from "react";
-import { Alert, Linking, Pressable, Text, View } from "react-native";
+import { Alert, Platform, Pressable, Text, View } from "react-native";
 import * as Picker from "expo-document-picker";
 import * as Sharing from "expo-sharing";
 import { palettes, useTheme } from "../src/components/Theme";
 import config from "../app.json";
+import { nativeApi } from "../modules/tenisshore-native";
+import { findAppUpdate, prepareApkUpdate } from "../src/services/appUpdate";
 import { useCatalog } from "../src/data/context";
 import { exportBackup, restoreBackup } from "../src/services/backup";
 import {
@@ -19,22 +21,15 @@ import {
   reportError,
   useUi,
 } from "../src/components/ui";
-const releases = "https://github.com/glambert590/tenisshore/releases";
 const version = config.expo.version;
-
-function newerVersion(tag: string) {
-  if (!/^v?\d+\.\d+\.\d+$/.test(tag)) return false;
-  const current = version.split(".").map(Number);
-  const next = tag.replace(/^v/, "").split(".").map(Number);
-  const difference = next.map((part, index) => part - current[index]).find((part) => part !== 0);
-  return (difference ?? 0) > 0;
-}
 
 export default function SettingsScreen() {
   const { styles, colors } = useUi();
   const { palette, setPalette } = useTheme();
   const repo = useCatalog();
   const [busy, setBusy] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState("");
+  const [readyApk, setReadyApk] = useState<string | null>(null);
   const [labels, setLabels] = useState<CardLabel[]>([]);
   const [label, setLabel] = useState("");
   const [brand, setBrand] = useState("");
@@ -59,36 +54,55 @@ export default function SettingsScreen() {
       setBusy(false);
     }
   }
+  async function openInstaller(uri: string) {
+    if (await nativeApi().installUpdateApk(uri)) {
+      setUpdateStatus("Confirma la actualización en el instalador de Android.");
+      return;
+    }
+    setUpdateStatus("Autoriza a Tenisshore a instalar aplicaciones y vuelve a tocar «Instalar actualización».");
+    if (await confirm(
+      "Permiso de Android",
+      "Activa «Permitir desde esta fuente» para Tenisshore. Al volver podrás instalar la APK descargada.",
+    )) {
+      await nativeApi().openUpdatePermission();
+    }
+  }
   async function checkUpdate() {
     setBusy(true);
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
+    setReadyApk(null);
+    setUpdateStatus("Buscando una actualización…");
     try {
-      const response = await fetch(
-        "https://api.github.com/repos/glambert590/tenisshore/releases/latest",
-        { signal: controller.signal },
-      );
-      if (response.status === 404) {
-        Alert.alert("Actualizaciones", "Todavía no hay una versión pública disponible.");
+      if (Platform.OS !== "android") throw new Error("Las actualizaciones por APK están disponibles en Android.");
+      nativeApi();
+      const release = await findAppUpdate(version);
+      if (!release) {
+        setUpdateStatus(release === null ? "Todavía no hay una versión pública disponible." : "Tu versión está al día.");
         return;
       }
-      if (!response.ok) throw new Error("No se pudo consultar GitHub.");
-      const release: { tag_name: string; assets: { name: string }[] } = await response.json();
-      if (!newerVersion(release.tag_name)) {
-        Alert.alert("Actualizaciones", "Tu versión está al día.");
-        return;
-      }
-      if (!release.assets.some((asset) => asset.name.endsWith(".apk"))) {
-        Alert.alert("Actualizaciones", "La versión nueva aún no tiene un APK publicado.");
-        return;
-      }
-      if (await confirm("Actualización disponible", `La versión ${release.tag_name} está lista. ¿Abrir la descarga?`)) {
-        await Linking.openURL(`${releases}/tag/${release.tag_name}`);
-      }
+      setUpdateStatus(`Descargando Tenisshore ${release.version}…`);
+      const uri = await prepareApkUpdate(release, (percent) => {
+        setUpdateStatus(percent >= 100
+          ? `Tenisshore ${release.version} descargada y verificada.`
+          : `Descargando Tenisshore ${release.version} · ${percent} %`);
+      });
+      setReadyApk(uri);
+      await openInstaller(uri);
     } catch (error) {
+      setUpdateStatus("");
       reportError(error);
     } finally {
-      clearTimeout(timeout);
+      setBusy(false);
+    }
+  }
+  async function retryInstall(uri: string) {
+    setBusy(true);
+    try {
+      await openInstaller(uri);
+    } catch (error) {
+      setReadyApk(null);
+      setUpdateStatus("");
+      reportError(error);
+    } finally {
       setBusy(false);
     }
   }
@@ -173,7 +187,11 @@ export default function SettingsScreen() {
         </View>
       </Panel>
       <Panel title="Actualizaciones">
-      <Button title="Buscar actualización" onPress={checkUpdate} disabled={busy} />
+        {readyApk && (
+          <Button title="Instalar actualización" onPress={() => retryInstall(readyApk)} disabled={busy} />
+        )}
+        <Button title="Actualizar" onPress={checkUpdate} secondary={!!readyApk} disabled={busy} />
+        {!!updateStatus && <Text accessibilityLiveRegion="polite" style={styles.note}>{updateStatus}</Text>}
       </Panel>
       <Panel title="Copias de seguridad">
       <Text style={styles.subtitle}>
