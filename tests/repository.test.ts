@@ -326,3 +326,25 @@ test("mixed split import retains its shared source and refreshes only the exact 
   await repo.deleteProduct("69", "Nike", "01");
   assert.deepEqual((await repo.list()).map((p) => p.variant), ["03"]);
 });
+
+test("confirming one split card fills only missing brands on sibling drafts from the same source", async () => {
+  const repo = setup();
+  await repo.init();
+  const source: ImportDraft = {
+    id: "one", kind: "card", splitProduct: true, imageUri: "file:///imports/shared.jpg",
+    ocr: { width: 800, height: 1000, elapsedMs: 0, tokens: [] },
+    columns: [], rows: [], cells: [], reviewed: false,
+    patch: { code: "69", variant: "01", availableSizes: [40], priceCents: 2500, photoPath: "photos/one.jpg" },
+  };
+  const sibling = { ...source, id: "two", patch: { ...source.patch, variant: "02" } };
+  const known = { ...source, id: "known", patch: { ...source.patch, brand: "Nike SB", variant: "03" } };
+  const elsewhere = { ...sibling, id: "elsewhere", imageUri: "file:///imports/other.jpg" };
+  const ordinary = { ...sibling, id: "ordinary", splitProduct: false };
+  for (const draft of [source, sibling, known, elsewhere, ordinary]) await repo.saveDraft(draft);
+  await repo.applyImport([{ ...source.patch, brand: "Nike", verified: true }], [], [source.id], { source, brand: "Nike" });
+  const remaining = await repo.listDrafts();
+  assert.deepEqual(remaining.map((draft) => [draft.id, draft.patch.brand]), [
+    ["elsewhere", undefined], ["known", "Nike SB"], ["ordinary", undefined], ["two", "Nike"],
+  ]);
+  assert.equal((await repo.list())[0].variant, "01");
+});

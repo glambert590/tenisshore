@@ -1,3 +1,4 @@
+import { inheritConfirmedBrand } from "../domain/draft.ts";
 import { defaultCardLabels, labelKey } from "../domain/cardLabels.ts";
 import type { CardLabel } from "../domain/cardLabels.ts";
 import type { Invoice, InvoiceTemplate } from "../domain/invoices.ts";
@@ -245,6 +246,7 @@ export class CatalogRepository {
     patches: ProductPatch[],
     rows: AvailabilityRow[],
     draftIds: string[],
+    sharedBrand?: { source: ImportDraft; brand: string },
   ): Promise<void> {
     return this.exclusive(async () => {
       const existing = await this.load();
@@ -332,6 +334,16 @@ export class CatalogRepository {
             };
           p = applyRows(p, ownRows, new Date().toISOString());
           await this.put(p);
+        }
+        if (sharedBrand) {
+          const rows = await this.db.all<{ payload: string }>("SELECT payload FROM drafts ORDER BY id");
+          for (const { payload } of rows) {
+            const draft = JSON.parse(payload) as ImportDraft;
+            const next = inheritConfirmedBrand(draft, sharedBrand.source, sharedBrand.brand);
+            if (next !== draft) {
+              await this.db.run("UPDATE drafts SET payload = ? WHERE id = ?", [JSON.stringify(next), draft.id]);
+            }
+          }
         }
         for (const id of draftIds)
           await this.db.run("DELETE FROM drafts WHERE id = ?", [id]);
