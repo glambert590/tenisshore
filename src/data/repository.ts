@@ -339,6 +339,7 @@ export class CatalogRepository {
           const rows = await this.db.all<{ payload: string }>("SELECT payload FROM drafts ORDER BY id");
           for (const { payload } of rows) {
             const draft = JSON.parse(payload) as ImportDraft;
+            if (draftIds.includes(draft.id)) continue;
             const next = inheritConfirmedBrand(draft, sharedBrand.source, sharedBrand.brand);
             if (next !== draft) {
               await this.db.run("UPDATE drafts SET payload = ? WHERE id = ?", [JSON.stringify(next), draft.id]);

@@ -1,6 +1,6 @@
 import { parseSizeList, readCardMeasurements } from "./cardSizes.ts";
 import { hasMultipleCardHeadings } from "./cardLabels.ts";
-import { normalizeCode, parsePrice } from "./catalog.ts";
+import { blankProduct, normalizeCode, parsePrice, productKey, validateProduct } from "./catalog.ts";
 import type { ImportDraft, ProductPatch } from "./types.ts";
 
 export function draftPriceText(draft: ImportDraft): string {
@@ -52,4 +52,27 @@ export function inheritConfirmedBrand(draft: ImportDraft, source: ImportDraft, b
       !draft.splitProduct || draft.id === source.id || draft.imageUri !== source.imageUri ||
       draft.patch.brand?.trim()) return draft;
   return { ...draft, patch: { ...draft.patch, brand } };
+}
+
+
+export function prepareInheritedCards(drafts: ImportDraft[], source: ImportDraft, confirmed: ProductPatch) {
+  const brand = confirmed.brand?.trim();
+  if (!brand) return { ready: [], pending: 0 };
+  const related = drafts.map((draft) => ({ draft, inherited: inheritConfirmedBrand(draft, source, brand) }))
+    .filter(({ draft, inherited }) => draft !== inherited);
+  const sourceKey = productKey(confirmed.code, brand, confirmed.variant);
+  const candidates = related.flatMap(({ inherited }) => {
+    try {
+      const patch = approveCardPatch(inherited);
+      if (!patch.photoPath || patch.priceCents == null || !patch.availableSizes?.length) return [];
+      validateProduct({ ...blankProduct(patch.code), ...patch, availabilityKnown: true });
+      return [{ id: inherited.id, patch: { ...patch, verified: true }, key: productKey(patch.code, brand, patch.variant) }];
+    } catch {
+      return [];
+    }
+  });
+  const counts = new Map<string, number>();
+  for (const { key } of candidates) counts.set(key, (counts.get(key) ?? 0) + 1);
+  const ready = candidates.filter(({ key }) => key !== sourceKey && counts.get(key) === 1);
+  return { ready, pending: related.length - ready.length };
 }
