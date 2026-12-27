@@ -1,3 +1,4 @@
+import { recoverDraftMeasurements } from "../domain/draft";
 import {
   createContext,
   useContext,
@@ -31,14 +32,28 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       });
       await repository.init();
       if (!mounted) return;
-      const drafts = await repository.listDrafts();
+      const stored = await repository.listDrafts();
+      const drafts = [];
+      for (const draft of stored) {
+        if (!mounted) return;
+        const recovered = recoverDraftMeasurements(draft);
+        if (recovered === draft) drafts.push(draft);
+        else {
+          try {
+            await repository.saveDraft(recovered);
+            drafts.push(recovered);
+          } catch {
+            drafts.push(draft);
+          }
+        }
+      }
       if (!mounted) return;
       const { applied, failed } = await applyPendingCards(
         drafts,
         async (card, draft) => {
           if (!mounted) throw new Error("El catálogo se cerró.");
           await saveImportedCard(repository, card, draft.imageUri, draft.ocr, draft);
-          await removeFile(draft.imageUri).catch(() => undefined);
+          if (!draft.splitProduct) await removeFile(draft.imageUri).catch(() => undefined);
         },
         (done, total) => { if (mounted) setProgress(`Aplicando fichas pendientes: ${done} de ${total}`); },
       );
