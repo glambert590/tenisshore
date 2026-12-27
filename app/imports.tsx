@@ -16,6 +16,7 @@ import {
   draftPriceText,
   editDraftPrice,
   editDraftBrand,
+  inheritConfirmedBrand,
 } from "../src/domain/draft";
 import { keepImage, photoUri, removeFile, savePhoto } from "../src/services/files";
 import { PhotoViewer } from "../src/components/PhotoViewer";
@@ -187,12 +188,18 @@ export default function ImportsScreen() {
         throw new Error("Confirma el precio y las tallas antes de aplicar esta ficha.");
       }
       if (!patch.photoPath) photo = await saveCardPhoto(draft.imageUri, draft.ocr);
-      await repo.applyImport([{ ...patch, ...photo, verified: true }], [], [draft.id]);
-      setDrafts((old) => old.filter((item) => item.id !== draft.id));
+      const brand = patch.brand!;
+      const product = { ...patch, ...photo, verified: true };
+      const inherited = drafts.filter((item) => inheritConfirmedBrand(item, draft, brand) !== item).length;
+      if (inherited) await repo.applyImport([product], [], [draft.id], { source: draft, brand });
+      else await repo.applyImport([product], [], [draft.id]);
+      setDrafts((old) => old.filter((item) => item.id !== draft.id)
+        .map((item) => inheritConfirmedBrand(item, draft, brand)));
       setActiveId(null);
       setCrop(false);
-      setKnownBrands((old) => [...new Set([...old, patch.brand!])].sort());
-      setConfirmation(`Ficha ${displayCode(patch)} guardada en el catálogo.`);
+      setKnownBrands((old) => [...new Set([...old, brand])].sort());
+      setConfirmation(`Ficha ${displayCode(patch)} guardada en el catálogo.` +
+        (inherited ? ` Marca completada en ${inherited} ${inherited === 1 ? "ficha pendiente" : "fichas pendientes"}.` : ""));
     } catch (error) {
       if (photo) {
         await Promise.allSettled([photo.photoPath, photo.thumbnailPath].map((path) => removeFile(photoUri(path)!)));

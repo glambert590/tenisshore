@@ -133,3 +133,21 @@ test("separates tall product photos close to their recuadros and reads multiline
   assert.ok(crops && crops.length === 2 && crops[0].right < crops[1].left);
   assert.ok(crops[0].bottom > 0.58 && crops[0].bottom <= plan.photoLimit);
 });
+
+test("reads compact variants immediately below the heading and retains the staggered final row", () => {
+  const width = 64, height = 160;
+  const tiles = [[6, 19, 25, 48], [37, 19, 56, 48], [22, 59, 41, 88], [6, 111, 24, 140], [37, 111, 56, 140]];
+  const sample = { width, height, pixels: Array.from({ length: width * height }, (_, i) => {
+    const x = i % width, y = Math.floor(i / width);
+    return tiles.some(([l, t, r, b]) => x >= l && x < r && y >= t && y < b) ? 0x505280 : 0xf0ece4;
+  }) };
+  const input = { width: 640, height: 1600, elapsedMs: 1, tokens: [
+    t("CÓDIGO 69", 250, 28, 150), t("01-40", 153, 124, 45), t("02-40", 452, 124, 45),
+    t("03-40", 331, 912, 45), t("05-40", 158, 1055, 45), t("06-40", 458, 1055, 45),
+    t("25USD", 400, 1490, 142),
+  ] };
+  const cards = readCompactSheet(input, sample);
+  assert.deepEqual(cards?.map(({ patch }) => [patch.code, patch.variant, patch.availableSizes, patch.priceCents]),
+    ["01", "02", "03", "05", "06"].map((variant) => ["69", variant, [40], 2500]));
+  assert.ok((cards?.[4].bounds.bottom ?? 0) >= 0.875);
+});

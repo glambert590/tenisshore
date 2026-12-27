@@ -14,8 +14,11 @@ export function readCompactSheet(ocr: OcrResult, sample: ImageSample) {
   const text = header.map((token) => token.text).join(" ");
   const { code } = parseCard(text);
   if (!code || (text.normalize("NFD").replace(/\p{M}/gu, "").match(/\bCODIGO\b/gi) ?? []).length !== 1) return;
+  const heading = header.find((token) => /^c[oó]digo\b/i.test(token.text.trim()));
+  if (!heading) return;
+  const belowHeader = (heading.y + heading.height * 1.25) / ocr.height;
   const joined = ocr.tokens.flatMap((left) => {
-    if (!/^\d{2}$/.test(left.text.trim()) || left.y < ocr.height * 0.12) return [];
+    if (!/^\d{2}$/.test(left.text.trim()) || left.y < ocr.height * belowHeader) return [];
     const right = ocr.tokens.find((token) => /^\d{2}$/.test(token.text.trim()) &&
       Math.abs(left.y - token.y) <= left.height * 0.35 &&
       token.x > left.x + left.width && token.x - left.x - left.width <= left.height * 0.65);
@@ -23,7 +26,7 @@ export function readCompactSheet(ocr: OcrResult, sample: ImageSample) {
   });
   const tags = [...ocr.tokens, ...joined].flatMap((token) => {
     const match = token.text.trim().match(tagPattern);
-    if (!match || token.y < ocr.height * 0.12 || token.y > ocr.height * 0.88) return [];
+    if (!match || token.y < ocr.height * belowHeader || token.y > ocr.height * 0.88) return [];
     return [{ variant: match[1], size: Number(match[2].replace(",", ".")),
       x: (token.x + token.width / 2) * width / ocr.width,
       y: (token.y + token.height / 2) * height / ocr.height }];
@@ -32,8 +35,11 @@ export function readCompactSheet(ocr: OcrResult, sample: ImageSample) {
       tags.some(({ size }) => size < 15 || size > 55) ||
       new Set(tags.map(({ variant }) => variant)).size !== tags.length) return;
 
-  const regions = sheetPhotoRegions(sample);
-  const price = sharedFooterPrice(ocr, Math.max(0.67, ...tags.map((tag) => tag.y / height + 0.02)));
+  const minPrice = Math.max(0.67, ...tags.map((tag) => tag.y / height + 0.02));
+  const badges = findPriceBadges(sample, minPrice);
+  const photoLimit = badges.length ? Math.min(0.9, ...badges.map((badge) => badge.top)) : 0.9;
+  const regions = sheetPhotoRegions(sample, photoLimit, Math.max(0.05, belowHeader));
+  const price = sharedFooterPrice(ocr, minPrice);
   if (regions.length !== tags.length) return;
   const used = new Set<number>();
   const cards: { patch: ProductPatch; bounds: PhotoBounds }[] = [];
