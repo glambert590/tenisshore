@@ -16,7 +16,7 @@ import {
   draftPriceText,
   editDraftPrice,
   editDraftBrand,
-  inheritConfirmedBrand,
+  inheritConfirmedFields,
   prepareInheritedCards,
 } from "../src/domain/draft";
 import { keepImage, photoUri, removeFile, savePhoto } from "../src/services/files";
@@ -194,11 +194,12 @@ export default function ImportsScreen() {
       const product = { ...patch, ...photo, verified: true };
       const { ready, pending } = prepareInheritedCards(drafts, draft, product);
       const applied = [draft.id, ...ready.map((entry) => entry.id)];
-      if (pending) await repo.applyImport([product, ...ready.map((entry) => entry.patch)], [], applied, { source: draft, brand });
+      const sharedFields = { brand, priceCents: patch.priceCents };
+      if (pending) await repo.applyImport([product, ...ready.map((entry) => entry.patch)], [], applied, { source: draft, ...sharedFields });
       else await repo.applyImport([product, ...ready.map((entry) => entry.patch)], [], applied);
       const appliedIds = new Set(applied);
       setDrafts((old) => old.filter((item) => !appliedIds.has(item.id))
-        .map((item) => inheritConfirmedBrand(item, draft, brand)));
+        .map((item) => inheritConfirmedFields(item, draft, sharedFields)));
       setActiveId(null);
       setCrop(false);
       setKnownBrands((old) => [...new Set([...old, brand])].sort());
@@ -206,7 +207,7 @@ export default function ImportsScreen() {
         ? `Se guardaron ${applied.length} fichas de esta foto.`
         : `Ficha ${displayCode(patch)} guardada en el catálogo.`;
       setConfirmation(summary + (pending
-        ? ` Marca completada en ${pending} ${pending === 1 ? "ficha pendiente" : "fichas pendientes"}.` : ""));
+        ? ` Datos compartidos completados en ${pending} ${pending === 1 ? "ficha pendiente" : "fichas pendientes"}.` : ""));
     } catch (error) {
       if (photo) {
         await Promise.allSettled([photo.photoPath, photo.thumbnailPath].map((path) => removeFile(photoUri(path)!)));
