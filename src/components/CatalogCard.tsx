@@ -95,7 +95,7 @@ export function CatalogCard({
               {!product.availabilityKnown
                 ? "Tallas por confirmar"
                 : product.availableSizes.length
-                  ? `Tallas ${product.availableSizes.join(" · ")}`
+                  ? `${product.sizeUnit === "cm" ? "Plantilla" : "Tallas"} ${product.availableSizes.join(" · ")}${product.sizeUnit === "cm" ? " cm" : ""}`
                   : "Sin tallas disponibles"}
             </Text>
           </View>

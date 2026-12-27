@@ -16,13 +16,34 @@ export function labelKey(value: string): string {
 }
 
 export function cardSizeHeadings(ocr: OcrResult) {
-  return ocr.tokens.filter((t) => /^tallas?(?=\s*[:\d]|\s*$)/i.test(t.text.trim()));
+  return ocr.tokens.filter((t) =>
+    /^tallas?(?=\s*[:\d]|\s*$)/i.test(t.text.trim()) &&
+    !ocr.tokens.some((next) => /^EN$/i.test(next.text.trim()) &&
+      Math.abs(next.y - t.y) <= t.height * 0.6 &&
+      next.x >= t.x + t.width - 2 && next.x - t.x - t.width <= t.height * 1.5));
 }
 
+const labeledCode = /^(\p{L}[\p{L}\d -]*?)(?:\s*[:#]\s*|\s+)(\d+(?:[.,]\d+)*[A-Z]?)$/iu;
+
 export function hasMultipleCardHeadings(ocr: OcrResult): boolean {
-  if (cardSizeHeadings(ocr).length > 1) return true;
+  const headings = cardSizeHeadings(ocr);
+  if (headings.length > 1) return true;
   const text = ocr.tokens.map((token) => token.text).join(" ").normalize("NFKD").replace(/\p{M}/gu, "");
-  return (text.match(/\bCODIGO\b/gi) ?? []).length > 1;
+  if ((text.match(/\bCODIGO\b/gi) ?? []).length > 1) return true;
+  const heading = headings[0];
+  const firstLabel = heading && readCardLabel(ocr, defaultCardLabels);
+  if (!firstLabel) return false;
+  const unit = Math.max(heading.height, 2);
+  const row = ocr.tokens.filter((token) => Math.abs(token.y - firstLabel.y) <= unit * 0.55)
+    .sort((a, b) => a.x - b.x);
+  const groups: string[] = [];
+  let right = -Infinity;
+  for (const token of row) {
+    if (token.x - right > unit * 2) groups.push(token.text.trim());
+    else groups[groups.length - 1] += " " + token.text.trim();
+    right = token.x + token.width;
+  }
+  return groups.filter((group) => labeledCode.test(group)).length > 1;
 }
 
 export function readCardLabel(ocr: OcrResult, labels: readonly CardLabel[]) {
@@ -47,7 +68,7 @@ export function readCardLabel(ocr: OcrResult, labels: readonly CardLabel[]) {
     line += " " + token.text.trim();
     right = token.x + token.width;
   }
-  const match = line.match(/^(\p{L}[\p{L}\d -]*?)(?:\s*[:#]\s*|\s+)(\d+(?:[.,]\d+)*[A-Z]?)$/iu);
+  const match = line.match(labeledCode);
   if (!match) return;
   const key = labelKey(match[1]);
   if (["CODIGO", "TALLA", "TALLAS", "PRECIO", "TIENDA", "USD", "CM"].includes(key)) return;

@@ -294,3 +294,35 @@ test("a failed automatic save retains the image in a review draft", async () => 
   assert.match(result.notices[0], /quedó en revisión/);
   assert.equal((await repo.listDrafts())[0].patch.code, "17");
 });
+
+test("imports one shared-price photo atomically and retains originals when splitting fails", async () => {
+  const { repo, ports } = setup(2);
+  await repo.init();
+  ports.recognize = async () => ({
+    width: 960, height: 1280, elapsedMs: 10,
+    tokens: [
+      { text: "NIÑOS 11", x: 108, y: 728, width: 138, height: 27 },
+      { text: "NIÑOS 12", x: 555, y: 728, width: 138, height: 27 },
+      { text: "TALLA 19.5 20 CM", x: 108, y: 790, width: 215, height: 27 },
+      { text: "TALLA 19.5 20.5 CM", x: 555, y: 790, width: 225, height: 27 },
+      { text: "25USD", x: 222, y: 1128, width: 120, height: 35 },
+    ],
+  });
+  ports.saveSplitCards = (uri, plan) => repo.saveCompleteCards(plan.cards.map((card, i) => ({
+    card: uri.endsWith("-0") ? { ...card, code: String(21 + i) } : card,
+    preparePhoto: async () => {
+      if (uri.endsWith("-0") && i === 1) throw new Error("No se pudo guardar el segundo recorte");
+      return { photoPath: `photos/${i}.jpg`, thumbnailPath: `photos/${i}-thumb.jpg` };
+    },
+  })));
+  const removed: string[] = [];
+  ports.discardImage = async (uri) => { removed.push(uri); };
+  const result = await pickAndImportImages("card", ports);
+  assert.equal(result.created, 2);
+  assert.equal(result.imported, 1);
+  assert.deepEqual((await repo.list()).map((product) => [product.code, product.priceCents, product.sizeUnit, product.photoPath]), [
+    ["11", 2500, "cm", "photos/0.jpg"], ["12", 2500, "cm", "photos/1.jpg"],
+  ]);
+  assert.deepEqual(removed, ["file://shoe-1"]);
+  assert.deepEqual((await repo.listDrafts()).map((draft) => draft.imageUri), ["file://shoe-0"]);
+});
