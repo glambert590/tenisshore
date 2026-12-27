@@ -6,6 +6,7 @@ export interface Product {
   thumbnailPath: string | null;
   extraPhotoPaths?: string[];
   availableSizes: number[];
+  sizeUnit?: "cm";
   availabilityKnown: boolean;
   verified?: boolean;
   updatedAt: string | null;
@@ -73,7 +74,7 @@ export interface BackupManifest {
   products: Product[];
 }
 
-export type CompleteCard = Pick<Product, "code" | "availableSizes"> & {
+export type CompleteCard = Pick<Product, "code" | "availableSizes" | "sizeUnit"> & {
   brand: string;
   priceCents: number;
 };

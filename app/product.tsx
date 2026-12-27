@@ -147,8 +147,7 @@ export default function ProductScreen() {
           (n) =>
             !Number.isFinite(n) ||
             n <= 0 ||
-            n > 100 ||
-            !Number.isInteger(n * 2),
+            (original?.sizeUnit === "cm" ? n > 40 : n > 100 || !Number.isInteger(n * 2)),
         )
       )
         throw new Error("Separa las tallas con espacios. Ejemplo: 36 37.5 38.");
@@ -201,7 +200,7 @@ export default function ProductScreen() {
     if (!original) return <Screen><Text style={styles.note}>Cargando producto…</Text></Screen>;
     const stock = !original.availabilityKnown
       ? "Tallas por confirmar"
-      : original.availableSizes.length ? "Tallas disponibles" : "Sin existencias";
+      : original.availableSizes.length ? (original.sizeUnit === "cm" ? "Medidas de plantilla" : "Tallas disponibles") : "Sin existencias";
     const displayPrice = original.priceCents === null
       ? "Precio pendiente" : `$${(original.priceCents / 100).toFixed(2)} USD`;
     return (
@@ -223,7 +222,7 @@ export default function ProductScreen() {
             <View style={styles.row}>
               {original.availableSizes.map((size) => (
                 <Text key={size} className="rounded-xl px-3 py-2 text-sm font-bold"
-                  style={{ color: colors.ink, backgroundColor: colors.tint }}>{size}</Text>
+                  style={{ color: colors.ink, backgroundColor: colors.tint }}>{size}{original.sizeUnit === "cm" ? " cm" : ""}</Text>
               ))}
             </View>
           )}
@@ -308,7 +307,7 @@ export default function ProductScreen() {
         </Text>
       )}
       <Field
-        label="Tallas disponibles, separadas por espacios"
+        label={original?.sizeUnit === "cm" ? "Medidas en cm, separadas por espacios" : "Tallas disponibles, separadas por espacios"}
         value={sizes}
         onChangeText={setSizes}
         editable={!busy && known}

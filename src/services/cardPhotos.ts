@@ -1,6 +1,7 @@
 import { nativeApi } from "../../modules/tenisshore-native";
 import type { CatalogRepository } from "../data/repository";
 import { cardFooterLimit, findCardPhotoBottom } from "../domain/cardCrop";
+import { findSplitPhotoBounds, type readSharedPriceCards } from "../domain/splitCards";
 import type { CompleteCard, ImportDraft, OcrResult, SavedPhoto } from "../domain/types";
 import { photoUri, removeFile, savePhoto } from "./files";
 
@@ -35,6 +36,31 @@ export async function saveImportedCard(
     if (photo) {
       await Promise.allSettled([photo.photoPath, photo.thumbnailPath].map((path) => removeFile(photoUri(path)!)));
     }
+    throw error;
+  }
+}
+
+export async function saveSplitCards(
+  repo: CatalogRepository,
+  uri: string,
+  plan: NonNullable<ReturnType<typeof readSharedPriceCards>>,
+): Promise<("created" | "updated")[] | undefined> {
+  const sample = await nativeApi().sampleCardPhoto?.(uri);
+  const photos = sample && findSplitPhotoBounds(sample, plan);
+  if (!photos || photos.length !== plan.cards.length) return;
+  const staged: SavedPhoto[] = [];
+  try {
+    return await repo.saveCompleteCards(plan.cards.map((card, i) => ({
+      card,
+      preparePhoto: async () => {
+        const photo = await savePhoto(uri, photos[i]);
+        staged.push(photo);
+        return photo;
+      },
+    })));
+  } catch (error) {
+    await Promise.allSettled(staged.flatMap((photo) =>
+      [photo.photoPath, photo.thumbnailPath].map((path) => removeFile(photoUri(path)!))));
     throw error;
   }
 }

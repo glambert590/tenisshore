@@ -161,7 +161,7 @@ export class CatalogRepository {
       const existing = row ? JSON.parse(row.payload) as Product : undefined;
       // Existing complete fichas predate the verification flag.
       const verified = existing?.verified ?? Boolean(existing?.brand && existing.photoPath && existing.priceCents !== null);
-      if (!existing || !verified) return false;
+      if (!existing || !verified || (existing.sizeUnit === "cm" && availableSizes !== undefined)) return false;
       if (priceCents !== undefined || availableSizes !== undefined) {
         const next = {
           ...existing,
@@ -177,46 +177,65 @@ export class CatalogRepository {
       return true;
     });
   }
-  saveCompleteCard(
+  async saveCompleteCard(
     card: CompleteCard,
     preparePhoto: () => Promise<SavedPhoto>,
     draft?: ImportDraft,
   ): Promise<"created" | "updated"> {
+    const [result] = await this.saveCompleteCards([{ card, preparePhoto }], draft);
+    return result;
+  }
+  saveCompleteCards(
+    entries: readonly { card: CompleteCard; preparePhoto: () => Promise<SavedPhoto> }[],
+    draft?: ImportDraft,
+  ): Promise<("created" | "updated")[]> {
     return this.exclusive(async () => {
-      const code = normalizeCode(card.code);
-      const brand = card.brand.trim();
-      if (!brand || !card.availableSizes.length) throw new Error("La ficha automática necesita marca y tallas.");
-      const [row] = await this.db.all<{ payload: string }>(
-        "SELECT payload FROM products WHERE code = ?", [productKey(code, brand)],
-      );
-      const existing = row ? JSON.parse(row.payload) as Product : undefined;
-      const product: Product = {
-        ...(existing ?? blankProduct(code)),
-        ...card,
-        code,
-        brand: existing?.brand ?? brand,
-        availabilityKnown: true,
-        verified: true,
-        updatedAt: new Date().toISOString(),
-      };
-      if (draft?.patch.extraPhotoPaths?.length) {
-        product.extraPhotoPaths = [...new Set([...(product.extraPhotoPaths ?? []), ...draft.patch.extraPhotoPaths])];
+      const products: Product[] = [];
+      const results: ("created" | "updated")[] = [];
+      const keys = new Set<string>();
+      for (const { card, preparePhoto } of entries) {
+        const code = normalizeCode(card.code);
+        const brand = card.brand.trim();
+        if (!brand || !card.availableSizes.length) throw new Error("La ficha automática necesita marca y tallas.");
+        const key = productKey(code, brand);
+        if (keys.has(key)) throw new Error("La imagen tiene dos fichas con el mismo código y marca.");
+        keys.add(key);
+        const [row] = await this.db.all<{ payload: string }>("SELECT payload FROM products WHERE code = ?", [key]);
+        const existing = row ? JSON.parse(row.payload) as Product : undefined;
+        if (existing?.sizeUnit === "cm" && !card.sizeUnit) {
+          throw new Error("La ficha guardada utiliza centímetros y la foto no confirma esa unidad.");
+        }
+        const product: Product = {
+          ...(existing ?? blankProduct(code)),
+          ...card,
+          code,
+          brand: existing?.brand ?? brand,
+          sizeUnit: card.sizeUnit,
+          availabilityKnown: true,
+          verified: true,
+          updatedAt: new Date().toISOString(),
+        };
+        if (draft?.patch.extraPhotoPaths?.length) {
+          product.extraPhotoPaths = [...new Set([...(product.extraPhotoPaths ?? []), ...draft.patch.extraPhotoPaths])];
+        }
+        if (!product.photoPath && draft?.patch.photoPath) {
+          product.photoPath = draft.patch.photoPath;
+          product.thumbnailPath = draft.patch.thumbnailPath ?? null;
+        }
+        validateProduct(product);
+        if (!product.photoPath) Object.assign(product, await preparePhoto());
+        products.push(product);
+        results.push(existing ? "updated" : "created");
       }
-      if (!product.photoPath && draft?.patch.photoPath) {
-        product.photoPath = draft.patch.photoPath;
-        product.thumbnailPath = draft.patch.thumbnailPath ?? null;
-      }
-      validateProduct(product);
-      if (!product.photoPath) Object.assign(product, await preparePhoto());
       await this.transaction(async () => {
         if (draft) {
           const [stored] = await this.db.all<{ payload: string }>("SELECT payload FROM drafts WHERE id = ?", [draft.id]);
           if (stored?.payload !== JSON.stringify(draft)) throw new Error("La ficha pendiente cambió durante la importación.");
         }
-        await this.put(product);
+        for (const product of products) await this.put(product);
         if (draft) await this.db.run("DELETE FROM drafts WHERE id = ?", [draft.id]);
       });
-      return existing ? "updated" : "created";
+      return results;
     });
   }
   applyImport(
@@ -289,6 +308,9 @@ export class CatalogRepository {
             ? products.get(legacyKey) : undefined;
           let p = { ...(products.get(key) ?? legacy ?? blankProduct(code)), brand };
           if (legacy) await this.db.run("DELETE FROM products WHERE code = ?", [legacyKey]);
+          if (patch?.availableSizes && p.sizeUnit === "cm") {
+            throw new Error(`El código ${code} usa centímetros. Edita las medidas en la ficha del producto.`);
+          }
           if (patch)
             p = {
               ...p,

@@ -14,7 +14,7 @@ export async function prepareShare(photos: CatalogSharePhoto[]): Promise<string[
         p.brand,
         p.code,
         (p.priceCents / 100).toFixed(2),
-        p.availableSizes.join(" · "),
+        p.availableSizes.join(" · ") + (p.sizeUnit === "cm" ? " cm" : ""),
       ),
     );
   }
