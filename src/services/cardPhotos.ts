@@ -6,8 +6,9 @@ import { findPriceBadges, hasCompetingPrices, readCompactLabel, readCompactSheet
 import { readGridCards } from "../domain/gridCards";
 import type { CardLabel } from "../domain/cardLabels";
 import { samePhoto } from "../domain/importBatch";
+import { importError } from "../domain/importDiagnostics";
 import { productKey } from "../domain/catalog";
-import type { CompleteCard, ImportDraft, OcrResult, SavedPhoto } from "../domain/types";
+import type { CompleteCard, ImportDiagnosticEvent, ImportDraft, OcrResult, SavedPhoto } from "../domain/types";
 import { photoUri, removeFile, savePhoto } from "./files";
 
 async function detectCardBottom(uri: string, ocr: OcrResult): Promise<number | undefined> {
@@ -81,10 +82,21 @@ export async function saveImportedCard(
 
 export async function saveIndependentCards(
   repo: CatalogRepository, uri: string, ocr: OcrResult, labels: readonly CardLabel[], makeId: () => string,
+  diagnostics: ImportDiagnosticEvent[],
 ) {
   const native = nativeApi();
-  const sample = await native.sampleProductSheet?.(uri) ?? await native.sampleCardPhoto?.(uri);
-  if (!sample) return;
+  const sample = await (async () => {
+    try {
+      return await native.sampleProductSheet?.(uri) ?? await native.sampleCardPhoto?.(uri);
+    } catch (error) {
+      diagnostics.push(importError("sampling", error));
+      return undefined;
+    }
+  })();
+  if (!sample) {
+    if (diagnostics.at(-1)?.outcome !== "error") diagnostics.push({ stage: "sampling", outcome: "unresolved", detail: "No se generó una muestra." });
+    return;
+  }
   const columns = readProductColumns(ocr, labels);
   const bounds = columns && findColumnPhotoBounds(sample, columns);
   const grid = columns && bounds && bounds.length === columns.cards.length
@@ -101,19 +113,25 @@ export async function saveIndependentCards(
           const local = await native.recognizeCompactLabel?.(uri, [left, top, right, bottom]);
           const reading = local && readCompactLabel(local);
           if (reading) readings.set(`${reading.variant}:${reading.availableSizes[0]}`, reading);
-        } catch {
-          // Keep the crop pending even when Android cannot read a label.
+        } catch (error) {
+          diagnostics.push(importError("label", error));
         }
       }
       const recovered = readings.size === 1 ? readings.values().next().value : undefined;
       if (recovered && !variants.has(recovered.variant)) {
         Object.assign(patch, recovered);
         variants.add(recovered.variant);
+      } else {
+        diagnostics.push({ stage: "label", outcome: "unresolved", detail: "Subcódigo sin confirmar tras la segunda lectura." });
       }
     }
   }
   const regions = grid ?? compact?.map((card) => ({ ...card, ocr }));
-  if (!regions?.length) return;
+  if (!regions?.length) {
+    diagnostics.push({ stage: "separation", outcome: "unresolved", detail: "No se pudieron asociar las fotos con sus recuadros o subcódigos." });
+    return;
+  }
+  diagnostics.push({ stage: "separation", outcome: "ok", detail: `${regions.length} recortes.` });
   if (regions.every(({ patch }) => patch.priceCents == null) && !hasCompetingPrices(ocr)) {
     const scanTop = Math.max(0.67, ...regions.map(({ bounds }) => bounds.bottom + 0.008));
     if (scanTop < 0.94) {
@@ -130,8 +148,8 @@ export async function saveIndependentCards(
         if (prices.length === 1) {
           for (const { patch } of regions) patch.priceCents = prices[0];
         }
-      } catch {
-        // Keep the price editable in review if the second reading fails.
+      } catch (error) {
+        diagnostics.push(importError("price", error));
       }
     }
   }
@@ -160,6 +178,7 @@ export async function saveIndependentCards(
           id: makeId(), kind: "card", imageUri: uri, ocr: region.ocr,
           columns: [], rows: [], cells: [], reviewed: false, splitProduct: true,
           ...(compact && !region.patch.variant ? { requiresVariant: true } : {}),
+          diagnostics: [...diagnostics],
           patch: { ...region.patch, ...await preparePhoto() },
         });
       }
@@ -167,6 +186,7 @@ export async function saveIndependentCards(
     const outcomes = await repo.saveCompleteCards(entries, undefined, drafts);
     return { outcomes, drafts };
   } catch (error) {
+    diagnostics.push(importError("save", error));
     await Promise.allSettled(staged.flatMap((photo) =>
       [photo.photoPath, photo.thumbnailPath].map((path) => removeFile(photoUri(path)!))));
     throw error;

@@ -59,6 +59,12 @@ export interface ProductPatch {
   thumbnailPath?: string | null;
   extraPhotoPaths?: string[];
 }
+export interface ImportDiagnosticEvent {
+  stage: "sampling" | "separation" | "label" | "price" | "save";
+  outcome: "ok" | "unresolved" | "error";
+  detail?: string;
+  code?: string;
+}
 export interface ImportDraft {
   id: string;
   kind: "table" | "card";
@@ -73,6 +79,7 @@ export interface ImportDraft {
   reviewed: boolean;
   splitProduct?: boolean;
   requiresVariant?: boolean;
+  diagnostics?: ImportDiagnosticEvent[];
 }
 export interface BackupManifest {
   version: 1 | 2;

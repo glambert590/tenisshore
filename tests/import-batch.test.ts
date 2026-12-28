@@ -353,3 +353,24 @@ test("code 90 with no brand keeps the insole measurements in centimeters for rev
   const edited = { ...old, sizeText: "20" };
   assert.equal(recoverDraftMeasurements(edited), edited);
 });
+
+test("retains a hidden split error in the original pending card", async () => {
+  const { repo, ports } = setup(1);
+  await repo.init();
+  ports.recognize = async () => ({
+    width: 960, height: 1280, elapsedMs: 15,
+    tokens: [
+      { text: "CÓDIGO 80", x: 400, y: 40, width: 150, height: 25 },
+      { text: "01-36", x: 500, y: 860, width: 90, height: 25 },
+    ],
+  });
+  ports.saveIndependentCards = async () => {
+    throw Object.assign(new Error("Android no pudo guardar file:///data/app/recorte.jpg"), { code: "IO_ERROR" });
+  };
+  const result = await pickAndImportImages("card", ports);
+  assert.equal(result.imported, 1);
+  const [pending] = await repo.listDrafts();
+  assert.deepEqual(pending.diagnostics, [{
+    stage: "separation", outcome: "error", code: "IO_ERROR", detail: "Android no pudo guardar [archivo local]",
+  }]);
+});

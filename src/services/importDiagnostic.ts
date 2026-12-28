@@ -19,6 +19,7 @@ export async function shareImportDiagnostic(draft: ImportDraft): Promise<void> {
     },
     splitProduct: Boolean(draft.splitProduct),
     requiresVariant: Boolean(draft.requiresVariant),
+    importEvents: draft.diagnostics ?? null,
     sample,
   }));
   await Sharing.shareAsync(zip, { mimeType: "application/zip", dialogTitle: "Compartir diagnóstico de importación" });
