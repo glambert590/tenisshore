@@ -68,6 +68,7 @@ export default function ImportsScreen() {
           pick: (options) => Picker.launchImageLibraryAsync(options),
           keepImage: (asset) => keepImage(asset.uri, asset.width, asset.height),
           recognize: (uri) => nativeApi().recognize(uri),
+          recognizeSizeRegion: async (uri, bounds) => nativeApi().recognizeCompactLabel?.(uri, bounds),
           listCatalog: () => repo.list(),
           photoSignature: (uri) => nativeApi().photoSignature(uri),
           referenceUri: (product) => photoUri(product.thumbnailPath ?? product.photoPath),

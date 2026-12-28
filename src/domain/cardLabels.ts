@@ -29,6 +29,10 @@ export function readBrandedCode(text: string, labels: readonly CardLabel[]) {
   const match = text.trim().match(labeledCode);
   const brand = match && labels.find((entry) => labelKey(entry.label) === labelKey(match[1]))?.brand;
   if (match && brand) return { code: match[2], brand };
+  const joined = text.trim().match(/^(.*?)(\d+(?:[.,]\d+)*[A-Z]?)$/iu);
+  if (!joined || /\s$/.test(joined[1])) return;
+  const known = labels.find((entry) => labelKey(entry.label) === labelKey(joined[1]));
+  if (known) return { code: joined[2], brand: known.brand };
 }
 
 export function hasMultipleCardHeadings(ocr: OcrResult): boolean {
@@ -77,7 +81,10 @@ export function readCardLabel(ocr: OcrResult, labels: readonly CardLabel[]) {
 
   const nearby = anchors.find((t) => t.y >= heading.y - unit * 4);
   if (nearby) {
-    const match = readRow(nearby).match(labeledCode);
+    const line = readRow(nearby);
+    const known = readBrandedCode(line, labels);
+    if (known) return { ...known, y: nearby.y };
+    const match = line.match(labeledCode);
     if (match) {
       const key = labelKey(match[1]);
       if (!["CODIGO", "TALLA", "TALLAS", "PRECIO", "TIENDA", "USD", "CM"].includes(key)) {
