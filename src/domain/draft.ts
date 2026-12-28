@@ -19,6 +19,7 @@ export function editDraftBrand(draft: ImportDraft, text: string): ImportDraft {
 }
 export function approveCardPatch(draft: ImportDraft): ProductPatch {
   const patch = { ...draft.patch, code: normalizeCode(draft.patch.code) };
+  if (draft.requiresVariant && !patch.variant?.trim()) throw new Error("Indica el subcódigo de esta ficha.");
   if (patch.variant !== undefined) patch.variant = normalizeCode(patch.variant);
   patch.brand = patch.brand?.trim() || undefined;
   if (!patch.brand) throw new Error("Indica la marca para confirmar la ficha.");

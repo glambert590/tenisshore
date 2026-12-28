@@ -83,6 +83,27 @@ class TenisshoreModule : Module() {
     } finally { source.recycle() }
   }
 
+  private fun prepareTextRegion(uri: String, bounds: List<Double>, invert: Boolean): Bitmap {
+    require(bounds.size == 4 && bounds.all { it.isFinite() && it in 0.0..1.0 })
+    val original = bitmap(uri, 2000)
+    return try {
+      val x = (original.width * bounds[0]).toInt()
+      val y = (original.height * bounds[1]).toInt()
+      val width = (original.width * bounds[2]).toInt() - x
+      val height = (original.height * bounds[3]).toInt() - y
+      require(width > 0 && height > 0)
+      val pixels = IntArray(width * height)
+      original.getPixels(pixels, 0, width, x, y, width, height)
+      for (i in pixels.indices) {
+        val rgb = pixels[i]
+        val luma = (77 * Color.red(rgb) + 150 * Color.green(rgb) + 29 * Color.blue(rgb)) / 256
+        val tone = (if (invert) (225 - luma) * 3 else (luma - 55) * 2).coerceIn(0, 255)
+        pixels[i] = Color.rgb(tone, tone, tone)
+      }
+      Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+    } finally { original.recycle() }
+  }
+
   private fun recognizeBitmap(source: Bitmap, promise: Promise) {
     val start = SystemClock.elapsedRealtime()
     val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -170,26 +191,11 @@ class TenisshoreModule : Module() {
     }
 
     AsyncFunction("recognizePriceFooter") { uri: String, bounds: List<Double>, promise: Promise ->
-      require(bounds.size == 4 && bounds.all { it.isFinite() && it in 0.0..1.0 })
-      val original = bitmap(uri, 2000)
-      val target = try {
-        val x = (original.width * bounds[0]).toInt()
-        val y = (original.height * bounds[1]).toInt()
-        val width = (original.width * bounds[2]).toInt() - x
-        val height = (original.height * bounds[3]).toInt() - y
-        require(width > 0 && height > 0)
-        val pixels = IntArray(width * height)
-        original.getPixels(pixels, 0, width, x, y, width, height)
-        for (i in pixels.indices) {
-          val rgb = pixels[i]
-          val luma = (77 * Color.red(rgb) + 150 * Color.green(rgb) + 29 * Color.blue(rgb)) / 256
-          // White lettering becomes dark. The brown badge becomes a light background.
-          val tone = ((225 - luma) * 3).coerceIn(0, 255)
-          pixels[i] = Color.rgb(tone, tone, tone)
-        }
-        Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
-      } finally { original.recycle() }
-      recognizeBitmap(target, promise)
+      recognizeBitmap(prepareTextRegion(uri, bounds, true), promise)
+    }
+
+    AsyncFunction("recognizeCompactLabel") { uri: String, bounds: List<Double>, promise: Promise ->
+      recognizeBitmap(prepareTextRegion(uri, bounds, false), promise)
     }
 
     // Coordinates are normalized, clockwise: top-left, top-right, bottom-right, bottom-left.

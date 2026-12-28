@@ -57,3 +57,9 @@ test("shared price fills a blank field only for a separated sibling from the sam
   const other = { ...sibling, imageUri: "file://other" };
   assert.equal(inheritConfirmedFields(other, source, confirmed), other);
 });
+
+test("a compact card without a recovered subcode stays pending until it is entered", () => {
+  const unknown = { ...draft, requiresVariant: true, patch: { ...draft.patch, availableSizes: [36] } };
+  assert.throws(() => approveCardPatch(unknown), /subcódigo/);
+  assert.equal(approveCardPatch({ ...unknown, patch: { ...unknown.patch, variant: "01" } }).variant, "01");
+});

@@ -397,8 +397,8 @@ function CardEditor({
         }
         editable={!busy}
       />
-      {draft.patch.variant !== undefined && (
-        <Field label="Subcódigo" value={draft.patch.variant} editable={!busy}
+      {(draft.requiresVariant || draft.patch.variant !== undefined) && (
+        <Field label="Subcódigo" value={draft.patch.variant ?? ""} editable={!busy}
           onChangeText={(variant) => onChange({ ...draft, patch: { ...draft.patch, variant }, reviewed: false })} />
       )}
       <Field
