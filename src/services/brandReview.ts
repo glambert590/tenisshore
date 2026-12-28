@@ -2,8 +2,9 @@ import { AppState, Platform } from "react-native";
 import { nativeApi } from "../../modules/tenisshore-native";
 import type { CatalogRepository } from "../data/repository";
 import { canReadMissingBrand, completeBrandReview, reliableBrand, supportedVisualBrand } from "../domain/brandVision";
+import { agreesWithVisibleSizes, cropOcrTokens, planOcrFormatRetries, readOcrFormatZone } from "../domain/ocrFormats";
 import { readCardLabel } from "../domain/cardLabels";
-import type { ImportDraft, SavedPhoto } from "../domain/types";
+import type { ImportDraft, OcrResult, SavedPhoto } from "../domain/types";
 import { logAppError, logDiagnostic } from "./appDiagnostics";
 import { detectCardBottom, saveCardPhoto } from "./cardPhotos";
 import { photoUri, removeFile } from "./files";
@@ -42,6 +43,7 @@ export function listenBrandReview(repo: CatalogRepository, listener: Listener): 
 class BrandReviewQueue {
   readonly listeners = new Set<Listener>();
   private readonly features = new Map<string, number[]>();
+  private readonly ocrReads = new Map<string, OcrResult>();
   private readonly skipped = new Set<string>();
   private requested = false;
   private running = false;
@@ -85,13 +87,16 @@ class BrandReviewQueue {
   private async run() {
     if (!this.available()) return;
     this.requested = false;
-    const encode = nativeApi().brandEmbedding;
-    if (!encode) return;
+    const native = nativeApi();
+    const encode = native.brandEmbedding;
+    // Read a single snapshot so new training examples queued during a pass take effect in the next one.
     const drafts = await this.repo.listDrafts();
     const labels = await this.repo.listCardLabels();
-    const pending = drafts.filter((draft) => canReadMissingBrand(draft, labels));
+    const formats = await this.repo.listOcrFormats();
+    const pending = drafts.map((draft) => ({ draft, retries: planOcrFormatRetries(draft, formats, labels) }))
+      .filter(({ draft, retries }) => retries.length || canReadMissingBrand(draft, labels));
     if (!pending.length) return;
-    const products = await this.repo.list();
+    const products = encode && pending.some(({ draft }) => canReadMissingBrand(draft, labels)) ? await this.repo.list() : [];
     const photos = new Map<string, Set<string>>();
     for (const product of [...products].sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))) {
       const reference = product.brandReference;
@@ -103,7 +108,7 @@ class BrandReviewQueue {
       photos.set(brand, paths);
     }
     const references: { brand: string; vector: number[] }[] = [];
-    if (photos.size >= 2) {
+    if (encode && photos.size >= 2) {
       for (const [brand, paths] of photos) {
         for (const path of paths) {
           if (this.requested) return;
@@ -119,23 +124,57 @@ class BrandReviewQueue {
       }
     }
     const usableReferences = new Set(references.map(({ brand }) => brand)).size >= 2;
-    for (const draft of pending) {
+    for (const { draft, retries } of pending) {
       if (this.requested) return;
       if (!this.available()) { this.requested = true; return; }
       if (this.protectedId === draft.id) { this.skipped.add(draft.id); continue; }
       try {
-        const printed = !draft.splitProduct ? readCardLabel(draft.ocr, labels)?.brand : undefined;
-        let brand = printed;
-        if (!brand && usableReferences) {
-          const uri = draft.patch.photoPath ? photoUri(draft.patch.photoPath)! : draft.imageUri;
-          const vector = await this.embedding(uri, draft.patch.photoPath ? null : async () =>
-            await detectCardBottom(uri, draft.ocr) ?? null, encode);
-          if (vector) brand = reliableBrand(vector, references);
+        let updated = draft;
+        for (const retry of retries) {
+          if (this.requested || !this.available() || this.protectedId === draft.id) break;
+          const { field, bounds } = retry;
+          const recognize = field === "price" ? native.recognizePriceFooter : native.recognizeCompactLabel;
+          const original = cropOcrTokens(draft.ocr, bounds);
+          let patch = readOcrFormatZone(field, original, updated.patch, labels);
+          if (!patch && recognize) {
+            const key = JSON.stringify([draft.imageUri, field, bounds]);
+            try {
+              let local = this.ocrReads.get(key);
+              if (!local) {
+                local = await recognize(draft.imageUri, bounds);
+                this.ocrReads.set(key, local);
+                if (this.ocrReads.size > 256) {
+                  const first = this.ocrReads.keys().next().value;
+                  if (first !== undefined) this.ocrReads.delete(first);
+                }
+              }
+              patch = readOcrFormatZone(field, local, updated.patch, labels);
+              if (patch && field === "sizes" && !agreesWithVisibleSizes(original, patch)) patch = undefined;
+            } catch (error) {
+              logAppError("ocrFormat.read", error);
+            }
+          }
+          if (!patch || Object.entries(patch).every(([key, value]) => updated.patch[key as keyof ImportDraft["patch"]] === value)) continue;
+          updated = { ...updated, patch: { ...updated.patch, ...patch } };
+          logDiagnostic("ocrFormat.recovered", { field });
         }
         if (this.requested) return;
         if (!this.available()) { this.requested = true; return; }
         if (this.protectedId === draft.id) { this.skipped.add(draft.id); continue; }
-        if (brand) await this.apply(draft, brand);
+        if (canReadMissingBrand(updated, labels)) {
+          let brand = !updated.splitProduct ? readCardLabel(updated.ocr, labels)?.brand : undefined;
+          if (!brand && encode && usableReferences) {
+            const uri = updated.patch.photoPath ? photoUri(updated.patch.photoPath)! : updated.imageUri;
+            const vector = await this.embedding(uri, updated.patch.photoPath ? null : async () =>
+              await detectCardBottom(uri, updated.ocr) ?? null, encode);
+            if (vector) brand = reliableBrand(vector, references);
+          }
+          if (brand) updated = { ...updated, patch: { ...updated.patch, brand } };
+        }
+        if (this.requested) return;
+        if (!this.available()) { this.requested = true; return; }
+        if (this.protectedId === draft.id) { this.skipped.add(draft.id); continue; }
+        if (updated !== draft) await this.apply(draft, updated);
       } catch (error) {
         logAppError("brandReview.card", error);
       }
@@ -161,8 +200,9 @@ class BrandReviewQueue {
     return vector;
   }
 
-  private async apply(draft: ImportDraft, brand: string) {
-    const { updated, card } = completeBrandReview(draft, brand);
+  private async apply(draft: ImportDraft, updated: ImportDraft) {
+    const { brand } = updated.patch;
+    const card = brand ? completeBrandReview(updated, brand).card : undefined;
     if (!card) {
       if (await this.repo.replaceDraftIfUnchanged(draft, updated)) {
         for (const listener of this.listeners) listener({ id: draft.id, draft: updated });
@@ -184,7 +224,7 @@ class BrandReviewQueue {
       }, draft, () => !this.requested && this.available() && this.protectedId !== draft.id);
       saved = true;
       if (!draft.splitProduct) await removeFile(draft.imageUri).catch(() => undefined);
-      logDiagnostic("brandReview.saved", { code: card.code, brand: card.brand });
+      logDiagnostic("brandReview.saved", { code: card.code, brand: card.brand, format: !!draft.patch.brand });
       for (const listener of this.listeners) listener({ id: draft.id });
     } finally {
       if (staged && (!used || !saved)) {

@@ -38,6 +38,7 @@ test("rechecks only missing brands, yields to review, and saves completed cards"
   const store = {
     listDrafts: async () => drafts,
     listCardLabels: async () => [],
+    listOcrFormats: async () => [],
     list: async () => [
       { brand: "Nike", photoPath: "photos/nike.jpg", brandReference: { brand: "Nike", photoPath: "photos/nike.jpg" } },
       { brand: "Adidas", photoPath: "photos/adidas.jpg", brandReference: { brand: "Adidas", photoPath: "photos/adidas.jpg" } },
@@ -72,6 +73,50 @@ test("rechecks only missing brands, yields to review, and saves completed cards"
     expect(mockBrandEmbedding.mock.calls.filter(([uri]) => uri === "file:///catalog/photos/full.jpg")).toHaveLength(1);
   } finally {
     unsubscribe();
+    jest.useRealTimers();
+    Object.assign(Platform, { OS: os });
+    AppState.currentState = state;
+  }
+});
+
+test("rechecks known-brand drafts with learned OCR zones and saves the completed ficha", async () => {
+  const os = Platform.OS;
+  const state = AppState.currentState;
+  Object.assign(Platform, { OS: "android" });
+  AppState.currentState = "active";
+  jest.useFakeTimers();
+  mockBrandEmbedding.mockClear();
+  const draft: ImportDraft = {
+    id: "missing-code", imageUri: "file:///catalog/ocr.jpg", kind: "card", reviewed: false,
+    ocr: { width: 960, height: 1280, elapsedMs: 20, tokens: [
+      { text: "ADIDAS", x: 101, y: 805, width: 107, height: 22 },
+      { text: "51", x: 227, y: 805, width: 33, height: 22 },
+      { text: "TALLA", x: 92, y: 899, width: 86, height: 21 },
+    ] },
+    columns: [], rows: [], cells: [],
+    patch: { code: "", brand: "Adidas", priceCents: 3500, availableSizes: [42, 44.5], photoPath: "photos/ocr.jpg" },
+  };
+  const store = {
+    listDrafts: async () => [draft],
+    listCardLabels: async () => [{ label: "ADIDAS", brand: "Adidas" }],
+    listOcrFormats: async () => [{
+      aspect: 0.75,
+      heading: { x: 0.124, y: 0.766, height: 0.016 },
+      zones: { code: [0.114, 0.68, 0.329, 0.721] },
+    }],
+    list: jest.fn(async () => []),
+    saveCompleteCard: jest.fn(async (..._args: unknown[]) => "created"),
+  };
+  const repo = store as unknown as CatalogRepository;
+  try {
+    scheduleBrandReview(repo);
+    await jest.runAllTimersAsync();
+    expect(store.saveCompleteCard).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "51", brand: "Adidas", availableSizes: [42, 44.5], priceCents: 3500 }),
+      expect.any(Function), draft, expect.any(Function));
+    expect(store.list).not.toHaveBeenCalled();
+    expect(mockBrandEmbedding).not.toHaveBeenCalled();
+  } finally {
     jest.useRealTimers();
     Object.assign(Platform, { OS: os });
     AppState.currentState = state;

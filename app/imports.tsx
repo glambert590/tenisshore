@@ -21,7 +21,8 @@ import {
 } from "../src/domain/draft";
 import { keepImage, photoUri, removeFile, savePhoto } from "../src/services/files";
 import { listenBrandReview, pauseBrandReview, protectBrandReviewDraft, scheduleBrandReview } from "../src/services/brandReview";
-import { logDiagnostic } from "../src/services/appDiagnostics";
+import { learnOcrFormat } from "../src/domain/ocrFormats";
+import { logAppError, logDiagnostic } from "../src/services/appDiagnostics";
 import { PhotoViewer } from "../src/components/PhotoViewer";
 import { ImageCropper } from "../src/components/ImageCropper";
 import { TableEditor } from "../src/components/TableEditor";
@@ -227,7 +228,11 @@ export default function ImportsScreen() {
       setDrafts((old) => old.filter((item) => !appliedIds.has(item.id))
         .map((item) => inheritConfirmedFields(item, draft, sharedFields)));
       selectDraft(null);
-      scheduleBrandReview(repo);
+      const format = learnOcrFormat(draft, patch, cardLabels);
+      if (format) {
+        void repo.saveOcrFormat(format).catch((error) => logAppError("ocrFormat.learn", error))
+          .finally(() => scheduleBrandReview(repo));
+      } else scheduleBrandReview(repo);
       setCrop(false);
       setKnownBrands((old) => [...new Set([...old, brand])].sort());
       const summary = ready.length
