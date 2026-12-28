@@ -105,6 +105,10 @@ test("a compact sheet keeps subcodes with leading zeros and associates different
   ]);
   assert.ok(cards && cards[0].bounds.right < cards[1].bounds.left);
 
+  const accentedHeading = { ...input, tokens: [{ ...input.tokens[0], text: "CỐDIGO 69" }, ...input.tokens.slice(1)] };
+  assert.equal(hasCompactLabels(accentedHeading), true);
+  assert.deepEqual(readCompactSheet(accentedHeading, sample), cards);
+
   const branded = { ...input, tokens: [t("NIKE", 250, 60, 50), t("39", 312, 60, 23), ...input.tokens.slice(1)] };
   assert.equal(hasCompactLabels(branded), true);
   assert.deepEqual(readCompactSheet(branded, sample)?.map(({ patch }) => patch),
