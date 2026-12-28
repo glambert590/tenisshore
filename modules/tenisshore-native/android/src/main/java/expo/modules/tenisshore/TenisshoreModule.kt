@@ -24,6 +24,7 @@ import java.io.File
 import java.net.URI
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.Executors
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.zip.ZipEntry
@@ -36,6 +37,8 @@ import kotlin.math.min
 class UpdateFileProvider : FileProvider()
 
 class TenisshoreModule : Module() {
+  private val visionExecutor = Executors.newSingleThreadExecutor()
+  private var brandEncoder: BrandEncoder? = null
   private val context get() = requireNotNull(appContext.reactContext)
   private fun localFile(uri: String): File {
     val file = File(URI(uri)).canonicalFile
@@ -133,6 +136,30 @@ class TenisshoreModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("TenisshoreNative")
+
+    OnDestroy {
+      visionExecutor.execute { brandEncoder?.close() }
+      visionExecutor.shutdown()
+    }
+
+    AsyncFunction("brandEmbedding") { uri: String, bottom: Double?, promise: Promise ->
+      visionExecutor.execute {
+        try {
+          android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+          val encoder = brandEncoder ?: BrandEncoder(context).also { brandEncoder = it }
+          val photo = bitmap(uri, 512)
+          try {
+            promise.resolve(encoder.encode(photo, bottom))
+          } finally {
+            photo.recycle()
+          }
+        } catch (error: Exception) {
+          promise.reject("BRAND_VISION_FAILED", error.message, error)
+        } catch (error: LinkageError) {
+          promise.reject("BRAND_VISION_UNAVAILABLE", error.message, error)
+        }
+      }
+    }
 
     AsyncFunction("verifyUpdateApk") { uri: String, expected: String ->
       val hash = MessageDigest.getInstance("SHA-256")

@@ -1,3 +1,8 @@
+export interface BrandReference {
+  brand: string;
+  photoPath: string;
+}
+
 export interface Product {
   code: string;
   variant?: string;
@@ -10,6 +15,7 @@ export interface Product {
   sizeUnit?: "cm";
   availabilityKnown: boolean;
   verified?: boolean;
+  brandReference?: BrandReference;
   updatedAt: string | null;
 }
 export type CellMark = "whole" | "half" | "empty" | "pending";
@@ -55,6 +61,7 @@ export interface ProductPatch {
   priceCents?: number | null;
   availableSizes?: number[];
   verified?: boolean;
+  brandReference?: BrandReference;
   photoPath?: string | null;
   thumbnailPath?: string | null;
   extraPhotoPaths?: string[];

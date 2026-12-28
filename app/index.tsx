@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { listenBrandReview } from "../src/services/brandReview";
 import {
   BackHandler,
   FlatList,
@@ -58,16 +59,23 @@ export default function CatalogScreen() {
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      Promise.all([repo.list(), repo.listDrafts()])
-        .then(([models, drafts]) => {
-          if (active) {
-            setProducts(models);
-            setPendingCount(drafts.length);
-          }
-        })
-        .catch(reportError);
+      let revision = 0;
+      function refresh() {
+        const request = ++revision;
+        Promise.all([repo.list(), repo.listDrafts()])
+          .then(([models, drafts]) => {
+            if (active && revision === request) {
+              setProducts(models);
+              setPendingCount(drafts.length);
+            }
+          })
+          .catch(reportError);
+      }
+      refresh();
+      const unsubscribe = listenBrandReview(repo, refresh);
       return () => {
         active = false;
+        unsubscribe();
       };
     }, [repo]),
   );

@@ -1,0 +1,5 @@
+MobileNetV2-7 from the ONNX Model Zoo, distributed under the Apache License 2.0.
+https://github.com/onnx/models/tree/main/validated/vision/classification/mobilenet
+
+Tenisshore uses the original backbone weights up to the global average pooling
+layer. The ImageNet classifier and its unused initializers were removed.
