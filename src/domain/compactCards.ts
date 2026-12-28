@@ -1,4 +1,5 @@
 import { cardSizeHeadings, defaultCardLabels, readBrandedCode, type CardLabel } from "./cardLabels.ts";
+import { readOfferPrices } from "./cardOffers.ts";
 import { cardPrices, normalizeCode, parseCard } from "./catalog.ts";
 import type { ImageSample } from "./cardCrop.ts";
 import type { PhotoBounds } from "./splitCards.ts";
@@ -73,7 +74,40 @@ export function readCompactSheet(ocr: OcrResult, sample: ImageSample, labels = d
   const badges = findPriceBadges(sample, minPrice);
   const photoLimit = badges.length ? Math.min(0.9, ...badges.map((badge) => badge.top)) : 0.9;
   const regions = sheetPhotoRegions(sample, photoLimit, Math.max(0.05, belowHeader));
+  const offer = readOfferPrices(ocr);
+  const localOffers = offer?.filter(({ y }) => y < minPrice * ocr.height) ?? [];
+  const adjusted = new Set<number>();
+  // A promotion beside a photo can touch the frame and merge into its pixel region.
+  for (const [index, box] of regions.entries()) {
+    const tag = tags.find((tag) => tag.y >= box.top && tag.y < box.top + height * 0.1 &&
+      tag.x >= box.left && tag.x <= box.right);
+    if (!tag || !localOffers.some(({ x, y }) => x * width / ocr.width >= box.left &&
+      x * width / ocr.width < box.right && y * height / ocr.height >= box.top && y * height / ocr.height < box.bottom)) continue;
+    const peers = regions.filter((peer) => peer !== box && peer.top > box.bottom &&
+      tag.x >= peer.left && tag.x <= peer.right && peer.right - peer.left < (box.right - box.left) * 0.72);
+    if (peers.length !== 1) continue;
+    const [peer] = peers;
+    const masked = pixels.map((pixel, i) =>
+      i % width >= peer.left && i % width < peer.right && Math.floor(i / width) < box.bottom ? pixel : pixels[1]);
+    const replacement = sheetPhotoRegions({ ...sample, pixels: masked }, box.bottom / height, tag.y / height + 0.014);
+    if (replacement.length === 1) {
+      regions[index] = replacement[0];
+      adjusted.add(index);
+    }
+  }
+
   const price = sharedFooterPrice(ocr, minPrice);
+  const localPriceGroups = new Map<number, number[]>();
+  for (const { x, y, cents } of localOffers) {
+    const px = x * width / ocr.width, py = y * height / ocr.height;
+    const aligned = regions.flatMap((box, index) => {
+      const distance = Math.max(box.left - px, px - box.right, 0);
+      return py >= box.top && py <= box.bottom && distance <= width * 0.27 ? [index] : [];
+    });
+    if (aligned.length === 1) localPriceGroups.set(aligned[0], [...(localPriceGroups.get(aligned[0]) ?? []), cents]);
+  }
+  const footer = offer?.filter(({ y }) => y >= minPrice * ocr.height);
+  const offerFooterPrice = footer?.length === 1 && localPriceGroups.size === localOffers.length ? footer[0].cents : undefined;
   if (regions.length < tags.length || regions.length > 12) return;
   const assignments = new Map<number, typeof tags>();
   for (const tag of tags) {
@@ -97,7 +131,7 @@ export function readCompactSheet(ocr: OcrResult, sample: ImageSample, labels = d
       .map((other) => (other.right + left) / 2));
     const rightLimit = Math.min(width, ...neighbors.filter((other) => other.left >= right)
       .map((other) => (right + other.left) / 2));
-    const padding = width * 0.035;
+    const padding = adjusted.has(index) ? 0 : width * 0.035;
     const bounds = {
       left: Math.max(leftLimit, left - padding) / width,
       right: Math.min(rightLimit, right + padding) / width,
@@ -107,11 +141,13 @@ export function readCompactSheet(ocr: OcrResult, sample: ImageSample, labels = d
     const labelBands = tag ? [] : compactLabelBands(bounds, regions.map((region) => ({
       left: region.left / width, right: region.right / width, top: region.top / height, bottom: region.bottom / height,
     })), belowHeader, photoLimit);
+    const local = localPriceGroups.get(index);
+    const priceCents = local?.length === 1 ? local[0] : offerFooterPrice ?? price;
     const patch: ProductPatch = {
       code,
       ...(brand ? { brand } : {}),
       ...(tag ? { variant: tag.variant, availableSizes: [tag.size] } : {}),
-      ...(price !== undefined ? { priceCents: price } : {}),
+      ...(priceCents !== undefined ? { priceCents } : {}),
     };
     return { patch, bounds, labelBands };
   });

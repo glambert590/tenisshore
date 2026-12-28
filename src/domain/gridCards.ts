@@ -39,7 +39,7 @@ export function readGridCards(ocr: OcrResult, sample: ImageSample, labels: reado
         const printedCode = tokens.filter((token) => token.y < heading.y - unit * 0.65)
           .sort((a, b) => a.x - b.x);
         const code = reading?.code ?? parseCard(printedCode.map((token) => token.text).join(" ")).code;
-        const codeToken = printedCode.find((token) => /c[oó]digo\b/i.test(token.text));
+        const codeToken = printedCode.find((token) => /codigo\b/i.test(token.text.normalize("NFD").replace(/\p{M}/gu, "")));
         if (!code || (!reading && !codeToken)) return;
         const limit = Math.floor((reading?.y ?? codeToken!.y) * height / ocr.height);
         if (loose && !reading?.brand) return;
