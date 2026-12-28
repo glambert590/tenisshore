@@ -9,6 +9,7 @@ import { samePhoto } from "../domain/importBatch";
 import { importError } from "../domain/importDiagnostics";
 import { productKey } from "../domain/catalog";
 import type { CompleteCard, ImportDiagnosticEvent, ImportDraft, OcrResult, SavedPhoto } from "../domain/types";
+import { logAppError, logDiagnostic } from "./appDiagnostics";
 import { photoUri, removeFile, savePhoto } from "./files";
 
 async function detectCardBottom(uri: string, ocr: OcrResult): Promise<number | undefined> {
@@ -23,9 +24,10 @@ async function detectCardBottom(uri: string, ocr: OcrResult): Promise<number | u
         const large = await native.sampleProductSheet?.(uri);
         if (large) bottom = findCardPhotoBottom(large, limit) ?? findFramedCardBottom(ocr, large);
       }
-    } catch {
-      // A photo can still be saved if the edge cannot be detected.
+    } catch (error) {
+      logAppError("photo.cropDetection", error);
     }
+    if (bottom === undefined) logDiagnostic("photo.cropUnresolved", { width: ocr.width, height: ocr.height });
   }
   return bottom;
 }
@@ -52,7 +54,8 @@ export async function repairMatchingCardPhoto(
       staged = await savePhoto(existing, bottom);
       return staged;
     });
-  } catch {
+  } catch (error) {
+    logAppError("photo.repair", error);
     if (staged) {
       await Promise.allSettled([staged.photoPath, staged.thumbnailPath].map((path) => removeFile(photoUri(path)!)));
     }

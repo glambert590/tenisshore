@@ -91,6 +91,7 @@ export interface ImageImportPorts {
   makeId(): string;
   saveDraft(draft: ImportDraft): Promise<void>;
   onDraft(draft: ImportDraft): void;
+  onDiagnostic?(event: string, details: Record<string, unknown>): void;
   onProgress(index: number, total: number): void;
 }
 
@@ -108,6 +109,7 @@ export async function pickAndImportImages(
   });
   if (selected.canceled || !selected.assets?.length)
     return { imported: 0, created: 0, updated: 0, errors: [], notices: [] };
+  ports.onDiagnostic?.("import.start", { kind, total: selected.assets.length });
   const catalog = kind === "card" ? (await ports.listCatalog?.()) ?? [] : [];
   let references: { brand: string; signature: PhotoSignature }[] | undefined;
   async function matchingPhotoBrands(uri: string): Promise<string[]> {
@@ -134,9 +136,16 @@ export async function pickAndImportImages(
   // Keep only one full-resolution image in processing at a time, regardless of batch size.
   for (const [index, asset] of selected.assets.entries()) {
     ports.onProgress(index + 1, selected.assets.length);
+    const diagnostics: ImportDiagnosticEvent[] = [];
+    let stage = "keepImage";
+    let ocrInfo: Record<string, number> | undefined;
+    let pending: string[] | undefined;
     try {
       const imageUri = await ports.keepImage(asset);
+      stage = "ocr";
       const ocr = await ports.recognize(imageUri);
+      ocrInfo = { width: ocr.width, height: ocr.height, tokens: ocr.tokens.length, elapsedMs: ocr.elapsedMs };
+      stage = "process";
       const proposal =
         kind === "table"
           ? proposeTable(ocr)
@@ -149,7 +158,6 @@ export async function pickAndImportImages(
       const explicitCode = normalized.match(/\bCODIGO\s*[:#-]?\s*([\w]+(?:[.,][\w]+)*)(?=\s|$)/i);
       const prices = cardPrices(normalized);
       const price = prices.length && prices.every((n) => n === prices[0]) ? prices[0] : undefined;
-      const diagnostics: ImportDiagnosticEvent[] = [];
       const multiple = kind === "card" && (hasMultipleCardHeadings(ocr) || hasCompactLabels(ocr));
       if (multiple && ports.saveIndependentCards) {
         try {
@@ -217,6 +225,15 @@ export async function pickAndImportImages(
         await ports.discardImage?.(imageUri).catch(() => undefined);
         continue;
       }
+      pending = [
+        ...(multiple ? ["separation"] : []),
+        ...(!code && !multiple ? ["code"] : []),
+        ...(!brand && !multiple ? ["brand"] : []),
+        ...(price === undefined ? ["price"] : []),
+        ...(!availableSizes?.length && !multiple ? ["sizes"] : []),
+        ...(!trustedIdentity && !multiple ? ["identity"] : []),
+      ];
+      stage = "saveDraft";
       const draft: ImportDraft = {
         id: ports.makeId(),
         kind,
@@ -238,10 +255,25 @@ export async function pickAndImportImages(
       ports.onDraft(draft);
       imported++;
     } catch (error) {
+      const failure = importError("save", error);
+      ports.onDiagnostic?.("import.error", {
+        image: index + 1,
+        stage,
+        error: failure.detail,
+        code: failure.code,
+        ocr: ocrInfo,
+      });
       errors.push(
         `Imagen ${index + 1}: ${error instanceof Error ? error.message : String(error)}`,
       );
+    } finally {
+      if (pending || diagnostics.length) {
+        ports.onDiagnostic?.("import.image", {
+          image: index + 1, ocr: ocrInfo, pending, events: diagnostics,
+        });
+      }
     }
   }
+  ports.onDiagnostic?.("import.finish", { imported, created, updated, errors: errors.length });
   return { imported, created, updated, errors, notices };
 }

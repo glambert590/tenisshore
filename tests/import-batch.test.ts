@@ -90,10 +90,16 @@ test("a failed photo does not discard other selected models", async () => {
     if (uri.endsWith("-1")) throw new Error("Imagen ilegible");
     return recognize(uri);
   };
+  const events: { event: string; details: Record<string, unknown> }[] = [];
+  ports.onDiagnostic = (event, details) => { events.push({ event, details }); };
   const result = await pickAndImportImages("card", ports);
   assert.equal(result.imported, 3);
   assert.equal((await repo.listDrafts()).length, 3);
   assert.match(result.errors[0], /Imagen 2: Imagen ilegible/);
+  const failed = events.find(({ event }) => event === "import.error");
+  assert.equal(failed?.details.image, 2);
+  assert.equal(failed?.details.stage, "ocr");
+  assert.equal(events.at(-1)?.details.errors, 1);
 });
 
 test("canceling batch selection leaves existing drafts intact", async () => {

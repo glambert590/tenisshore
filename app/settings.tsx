@@ -6,10 +6,10 @@ import { Alert, Platform, Pressable, Text, View } from "react-native";
 import * as Picker from "expo-document-picker";
 import * as Sharing from "expo-sharing";
 import { palettes, useTheme } from "../src/components/Theme";
-import config from "../app.json";
 import { nativeApi } from "../modules/tenisshore-native";
 import { findAppUpdate, prepareApkUpdate } from "../src/services/appUpdate";
 import { useCatalog } from "../src/data/context";
+import { appVersion as version, isPreview, shareAppDiagnostics } from "../src/services/appDiagnostics";
 import { exportBackup, restoreBackup } from "../src/services/backup";
 import {
   Button,
@@ -21,11 +21,6 @@ import {
   reportError,
   useUi,
 } from "../src/components/ui";
-const isPreview = process.env.EXPO_PUBLIC_TENISSHORE_PREVIEW === "1";
-const version = isPreview
-  ? process.env.EXPO_PUBLIC_TENISSHORE_PREVIEW_VERSION ?? `${config.expo.version}-prueba.1`
-  : config.expo.version;
-
 export default function SettingsScreen() {
   const { styles, colors } = useUi();
   const { palette, setPalette } = useTheme();
@@ -105,6 +100,16 @@ export default function SettingsScreen() {
       setReadyApk(null);
       setUpdateStatus("");
       reportError(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function sendReport() {
+    setBusy(true);
+    try {
+      await shareAppDiagnostics();
+    } catch (error) {
+      Alert.alert("Reporte de diagnóstico", error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
     }
@@ -202,6 +207,10 @@ export default function SettingsScreen() {
           {!!updateStatus && <Text accessibilityLiveRegion="polite" style={styles.note}>{updateStatus}</Text>}
         </Panel>
       )}
+      <Panel title="Diagnóstico">
+        <Text style={styles.note}>Comparte los fallos recientes guardados en este teléfono por WhatsApp o correo.</Text>
+        <Button title="Enviar reporte" onPress={sendReport} disabled={busy} />
+      </Panel>
       <Panel title="Copias de seguridad">
       <Text style={styles.subtitle}>
         Los datos están en este teléfono. Guarda una copia fuera de la app antes

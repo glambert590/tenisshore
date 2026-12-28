@@ -5,6 +5,10 @@ import { StatusBar } from "expo-status-bar";
 import { CatalogProvider } from "../src/data/context";
 import { ThemeProvider, useTheme } from "../src/components/Theme";
 
+import { installAppErrorLogging } from "../src/services/appDiagnostics";
+
+installAppErrorLogging();
+
 export default function Layout() {
   return <ThemeProvider><Navigation /></ThemeProvider>;
 }
