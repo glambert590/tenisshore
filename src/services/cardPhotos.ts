@@ -12,7 +12,7 @@ import type { CompleteCard, ImportDiagnosticEvent, ImportDraft, OcrResult, Saved
 import { logAppError, logDiagnostic } from "./appDiagnostics";
 import { photoUri, removeFile, savePhoto } from "./files";
 
-async function detectCardBottom(uri: string, ocr: OcrResult): Promise<number | undefined> {
+export async function detectCardBottom(uri: string, ocr: OcrResult): Promise<number | undefined> {
   const limit = cardFooterLimit(ocr);
   let bottom: number | undefined;
   if (limit !== undefined) {

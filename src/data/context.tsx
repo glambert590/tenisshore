@@ -11,14 +11,23 @@ import { CatalogRepository } from "./repository";
 import { ensureFolders, removeFile } from "../services/files";
 import { saveImportedCard } from "../services/cardPhotos";
 import { logAppError, shareAppDiagnostics } from "../services/appDiagnostics";
+import { scheduleBrandReview } from "../services/brandReview";
 import { applyPendingCards } from "../domain/pendingCards";
-import { ActivityIndicator, Alert, Button, Text, View } from "react-native";
+import { ActivityIndicator, Alert, AppState, Button, Text, View } from "react-native";
 
 const Context = createContext<CatalogRepository | null>(null);
 export function CatalogProvider({ children }: { children: ReactNode }) {
   const [repo, setRepo] = useState<CatalogRepository | null>(null);
   const [error, setError] = useState("");
   const [progress, setProgress] = useState("");
+  useEffect(() => {
+    if (!repo) return;
+    scheduleBrandReview(repo);
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") scheduleBrandReview(repo);
+    });
+    return () => subscription.remove();
+  }, [repo]);
   useEffect(() => {
     let mounted = true;
     (async () => {

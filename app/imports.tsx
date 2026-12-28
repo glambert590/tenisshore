@@ -20,6 +20,7 @@ import {
   prepareInheritedCards,
 } from "../src/domain/draft";
 import { keepImage, photoUri, removeFile, savePhoto } from "../src/services/files";
+import { listenBrandReview, pauseBrandReview, protectBrandReviewDraft, scheduleBrandReview } from "../src/services/brandReview";
 import { logDiagnostic } from "../src/services/appDiagnostics";
 import { PhotoViewer } from "../src/components/PhotoViewer";
 import { ImageCropper } from "../src/components/ImageCropper";
@@ -54,12 +55,24 @@ export default function ImportsScreen() {
   const readyTables = drafts.filter((draft) => draft.kind === "table" && draft.reviewed);
   const pendingCards = drafts.filter((draft) => draft.kind === "card");
   const active = drafts.find((d) => d.id === activeId);
+  const selectDraft = (id: string | null) => {
+    protectBrandReviewDraft(repo, id);
+    setActiveId(id);
+  };
+  useFocusEffect(useCallback(() => {
+    protectBrandReviewDraft(repo, activeId);
+    return () => protectBrandReviewDraft(repo, null);
+  }, [activeId, repo]));
+  useFocusEffect(useCallback(() => listenBrandReview(repo, ({ id, draft }) => {
+    setDrafts((old) => draft ? old.map((item) => item.id === id ? draft : item) : old.filter((item) => item.id !== id));
+  }), [repo]));
   function update(draft: ImportDraft) {
     setDrafts((old) => old.map((d) => (d.id === draft.id ? draft : d)));
     repo.saveDraft(draft).catch(reportError);
   }
   const add = useCallback(
     async (kind: ImportDraft["kind"]) => {
+      const resumeReview = pauseBrandReview(repo);
       setBusy(true);
       try {
         nativeApi(); // Fail before opening the picker if this is Expo Go.
@@ -104,6 +117,8 @@ export default function ImportsScreen() {
       } finally {
         setBusy(false);
         setProgress("");
+        if (kind === "card") scheduleBrandReview(repo);
+        resumeReview();
       }
     },
     [repo],
@@ -175,7 +190,7 @@ export default function ImportsScreen() {
       await repo.deleteDrafts(ids);
       setDrafts((old) => old.filter((draft) => !ids.includes(draft.id)));
       if (activeId && ids.includes(activeId)) {
-        setActiveId(null);
+        selectDraft(null);
         setCrop(false);
       }
     } catch (error) {
@@ -187,6 +202,7 @@ export default function ImportsScreen() {
   async function confirmCard(draft: ImportDraft) {
     if (busy || confirming.current) return;
     confirming.current = true;
+    const resumeReview = pauseBrandReview(repo);
     setBusy(true);
     setConfirmation("");
     let photo: SavedPhoto | undefined;
@@ -197,7 +213,11 @@ export default function ImportsScreen() {
       }
       if (!patch.photoPath) photo = await saveCardPhoto(draft.imageUri, draft.ocr);
       const brand = patch.brand!;
-      const product = { ...patch, ...photo, verified: true };
+      const photoPath = photo?.photoPath ?? patch.photoPath;
+      const product = {
+        ...patch, ...photo, verified: true,
+        ...(photoPath ? { brandReference: { brand, photoPath } } : {}),
+      };
       const { ready, pending } = prepareInheritedCards(drafts, draft, product);
       const applied = [draft.id, ...ready.map((entry) => entry.id)];
       const sharedFields = { brand, priceCents: patch.priceCents };
@@ -206,7 +226,8 @@ export default function ImportsScreen() {
       const appliedIds = new Set(applied);
       setDrafts((old) => old.filter((item) => !appliedIds.has(item.id))
         .map((item) => inheritConfirmedFields(item, draft, sharedFields)));
-      setActiveId(null);
+      selectDraft(null);
+      scheduleBrandReview(repo);
       setCrop(false);
       setKnownBrands((old) => [...new Set([...old, brand])].sort());
       const summary = ready.length
@@ -220,6 +241,7 @@ export default function ImportsScreen() {
       }
       reportError(error);
     } finally {
+      resumeReview();
       confirming.current = false;
       setBusy(false);
     }
@@ -235,7 +257,7 @@ export default function ImportsScreen() {
       const ids = readyTables.map((draft) => draft.id);
       await repo.applyImport([], cells, ids);
       setDrafts((old) => old.filter((draft) => !ids.includes(draft.id)));
-      if (activeId && ids.includes(activeId)) setActiveId(null);
+      if (activeId && ids.includes(activeId)) selectDraft(null);
       Alert.alert("Catálogo actualizado", "Se aplicaron todos los cambios confirmados.");
     } catch (error) {
       reportError(error);
@@ -286,7 +308,7 @@ export default function ImportsScreen() {
               title={`${i + 1}. ${draft.kind === "table" ? "Tabla" : draft.patch.code ? displayCode(draft.patch) : "Ficha"} ${draft.reviewed ? "✓" : "pendiente"}`}
               secondary={activeId !== draft.id}
               onPress={() => {
-                setActiveId(activeId === draft.id ? null : draft.id);
+                selectDraft(activeId === draft.id ? null : draft.id);
                 setCrop(false);
               }}
               disabled={busy}

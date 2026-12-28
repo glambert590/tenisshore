@@ -136,6 +136,14 @@ export class CatalogRepository {
       ),
     );
   }
+  replaceDraftIfUnchanged(previous: ImportDraft, next: ImportDraft): Promise<boolean> {
+    return this.exclusive(async () => {
+      const [stored] = await this.db.all<{ payload: string }>("SELECT payload FROM drafts WHERE id = ?", [previous.id]);
+      if (stored?.payload !== JSON.stringify(previous)) return false;
+      await this.db.run("UPDATE drafts SET payload = ? WHERE id = ?", [JSON.stringify(next), previous.id]);
+      return true;
+    });
+  }
   listDrafts(): Promise<ImportDraft[]> {
     return this.exclusive(async () =>
       (
@@ -192,16 +200,19 @@ export class CatalogRepository {
     card: CompleteCard,
     preparePhoto: () => Promise<SavedPhoto>,
     draft?: ImportDraft,
+    shouldSave?: () => boolean,
   ): Promise<"created" | "updated"> {
-    const [result] = await this.saveCompleteCards([{ card, preparePhoto }], draft);
+    const [result] = await this.saveCompleteCards([{ card, preparePhoto }], draft, [], shouldSave);
     return result;
   }
   saveCompleteCards(
     entries: readonly { card: CompleteCard; preparePhoto: () => Promise<SavedPhoto> }[],
     draft?: ImportDraft,
     pending: readonly ImportDraft[] = [],
+    shouldSave?: () => boolean,
   ): Promise<("created" | "updated")[]> {
     return this.exclusive(async () => {
+      if (shouldSave && !shouldSave()) throw new Error("La revisión de la ficha está en pausa.");
       const products: Product[] = [];
       const results: ("created" | "updated")[] = [];
       const keys = new Set<string>();
@@ -244,6 +255,7 @@ export class CatalogRepository {
           const [stored] = await this.db.all<{ payload: string }>("SELECT payload FROM drafts WHERE id = ?", [draft.id]);
           if (stored?.payload !== JSON.stringify(draft)) throw new Error("La ficha pendiente cambió durante la importación.");
         }
+        if (shouldSave && !shouldSave()) throw new Error("La revisión de la ficha está en pausa.");
         for (const product of products) await this.put(product);
         for (const item of pending) await this.db.run("INSERT INTO drafts(id, payload) VALUES (?, ?)",
           [item.id, JSON.stringify(item)]);
