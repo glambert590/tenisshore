@@ -80,7 +80,7 @@ export function readCardSizeText(ocr: OcrResult): string | undefined {
   const sections = [inline];
   for (const line of lines) {
     const text = line.sort((a, b) => a.x - b.x).map((token) => token.text).join(" ").trim();
-    if (/^(?:tienda|precio|c[oó]digo)\b/i.test(text)) break;
+    if (/^(?:tienda|precio|antes|c[oó]digo)\b/i.test(text)) break;
     sections.push(text);
   }
   return sections.join(" ").trim();

@@ -3,6 +3,7 @@ import { hasCompactLabels } from "./compactCards.ts";
 import { readSharedPriceCards } from "./splitCards.ts";
 import { hasMultipleCardHeadings, defaultCardLabels, readCardLabel } from "./cardLabels.ts";
 import type { CardLabel } from "./cardLabels.ts";
+import { readOfferPrices } from "./cardOffers.ts";
 import { cardPrices, normalizeCode, parseCard } from "./catalog.ts";
 import { readCardMeasurements, sizeRetryBounds } from "./cardSizes.ts";
 import { proposeTable } from "./table.ts";
@@ -155,7 +156,7 @@ export async function pickAndImportImages(
       const fields = parseCard(text);
       const normalized = text.normalize("NFD").replace(/\p{M}/gu, "");
       const explicitCode = normalized.match(/\bCODIGO\s*[:#-]?\s*([\w]+(?:[.,][\w]+)*)(?=\s|$)/i);
-      const prices = cardPrices(normalized);
+      const prices = readOfferPrices(ocr)?.map(({ cents }) => cents) ?? cardPrices(normalized);
       const price = prices.length && prices.every((n) => n === prices[0]) ? prices[0] : undefined;
       const multiple = kind === "card" && (hasMultipleCardHeadings(ocr) || hasCompactLabels(ocr, labels));
       if (multiple && ports.saveIndependentCards) {

@@ -404,3 +404,25 @@ test("applies a card when its known brand and code sit farther above the size ro
   assert.deepEqual(await pickAndImportImages("card", ports),
     { imported: 0, created: 1, updated: 0, errors: [], notices: [] });
 });
+
+test("uses a current price when the old price is explicitly marked ANTES", async () => {
+  const { repo, ports } = setup(1);
+  await repo.init();
+  ports.recognize = async () => ({
+    width: 960, height: 1280, elapsedMs: 1,
+    tokens: [
+      { text: "NIKE 3", x: 127, y: 955, width: 107, height: 22 },
+      { text: "TALLA", x: 120, y: 1045, width: 80, height: 21 },
+      { text: "39 AL 42", x: 269, y: 1045, width: 178, height: 21 },
+      { text: "25USD", x: 710, y: 1008, width: 123, height: 30 },
+      { text: "ANTES", x: 694, y: 1076, width: 75, height: 20 },
+      { text: "30USD", x: 784, y: 1076, width: 100, height: 20 },
+    ],
+  });
+  ports.saveCompleteCard = async (card) => {
+    assert.equal(card.priceCents, 2500);
+    assert.deepEqual(card.availableSizes, [39, 40, 41, 42]);
+    return "created";
+  };
+  assert.equal((await pickAndImportImages("card", ports)).created, 1);
+});
