@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defaultCardLabels, hasMultipleCardHeadings } from "../src/domain/cardLabels.ts";
 import { blankProduct, filterProducts } from "../src/domain/catalog.ts";
-import { readCompactSheet } from "../src/domain/compactCards.ts";
+import { readCompactLabel, readCompactSheet } from "../src/domain/compactCards.ts";
 import { findColumnPhotoBounds, findSplitPhotoBounds, readProductColumns, readSharedPriceCards } from "../src/domain/splitCards.ts";
 import type { OcrToken } from "../src/domain/types.ts";
 
@@ -150,4 +150,26 @@ test("reads compact variants immediately below the heading and retains the stagg
   assert.deepEqual(cards?.map(({ patch }) => [patch.code, patch.variant, patch.availableSizes, patch.priceCents]),
     ["01", "02", "03", "05", "06"].map((variant) => ["69", variant, [40], 2500]));
   assert.ok((cards?.[4].bounds.bottom ?? 0) >= 0.875);
+});
+
+test("keeps all three photos when the full-image OCR missed one compact label", () => {
+  const width = 64, height = 160;
+  const boxes = [[9, 29, 29, 61], [33, 30, 53, 61], [20, 82, 40, 105]];
+  const sample = { width, height, pixels: Array.from({ length: width * height }, (_, i) => {
+    const x = i % width, y = Math.floor(i / width);
+    return boxes.some(([l, t, r, b]) => x >= l && x < r && y >= t && y < b) ? 0x667085 : 0xf0eee9;
+  }) };
+  const input = { width: 640, height: 1600, elapsedMs: 1, tokens: [
+    t("CÓDIGO 80", 250, 28, 150), t("05-40", 190, 254, 45), t("02-37", 444, 232, 45),
+    t("30USD", 280, 1280, 100),
+  ] };
+  const cards = readCompactSheet(input, sample)!;
+  assert.deepEqual(cards.map(({ patch }) => patch), [
+    { code: "80", variant: "05", availableSizes: [40], priceCents: 3000 },
+    { code: "80", variant: "02", availableSizes: [37], priceCents: 3000 },
+    { code: "80", priceCents: 3000 },
+  ]);
+  assert.ok(cards[2].labelBands.some((band) => band.top >= 0.64 && band.bottom < 0.8));
+  const focused = { ...input, tokens: [t("01", 12, 25, 35), t("-", 48, 24, 12), t("36", 61, 25, 36)] };
+  assert.deepEqual(readCompactLabel(focused), { variant: "01", availableSizes: [36] });
 });

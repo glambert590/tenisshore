@@ -40,24 +40,64 @@ export function readCompactSheet(ocr: OcrResult, sample: ImageSample) {
   const photoLimit = badges.length ? Math.min(0.9, ...badges.map((badge) => badge.top)) : 0.9;
   const regions = sheetPhotoRegions(sample, photoLimit, Math.max(0.05, belowHeader));
   const price = sharedFooterPrice(ocr, minPrice);
-  if (regions.length !== tags.length) return;
-  const used = new Set<number>();
-  const cards: { patch: ProductPatch; bounds: PhotoBounds }[] = [];
+  if (regions.length < tags.length || regions.length > 12) return;
+  const assignments = new Map<number, typeof tags>();
   for (const tag of tags) {
     const candidates = regions.flatMap((box, index) => {
       const gap = Math.max(box.top - tag.y, tag.y - box.bottom);
-      return tag.x >= box.left - 2 && tag.x <= box.right + 2 && gap >= -1.5 && gap <= height * 0.085 ? [index] : [];
+      return tag.x >= box.left - width * 0.035 && tag.x <= box.right + width * 0.035 &&
+        gap >= -height * 0.012 && gap <= height * 0.085 ? [index] : [];
     });
-    if (candidates.length !== 1 || used.has(candidates[0])) return;
+    if (candidates.length !== 1) continue;
     const index = candidates[0];
-    used.add(index);
-    const { left, right, top, bottom } = regions[index];
-    cards.push({
-      patch: { code, variant: tag.variant, availableSizes: [tag.size], ...(price !== undefined ? { priceCents: price } : {}) },
-      bounds: { left: left / width, right: right / width, top: top / height, bottom: bottom / height },
-    });
+    assignments.set(index, [...(assignments.get(index) ?? []), tag]);
   }
-  return cards;
+  if (![...assignments.values()].some((group) => group.length === 1)) return;
+  return regions.map((box, index): { patch: ProductPatch; bounds: PhotoBounds; labelBands: PhotoBounds[] } => {
+    const group = assignments.get(index);
+    const tag = group?.length === 1 ? group[0] : undefined;
+    const { left, right, top, bottom } = box;
+    const bounds = { left: left / width, right: right / width, top: top / height, bottom: bottom / height };
+    const labelBands = tag ? [] : compactLabelBands(bounds, regions.map((region) => ({
+      left: region.left / width, right: region.right / width, top: region.top / height, bottom: region.bottom / height,
+    })), belowHeader, photoLimit);
+    const patch: ProductPatch = {
+      code,
+      ...(tag ? { variant: tag.variant, availableSizes: [tag.size] } : {}),
+      ...(price !== undefined ? { priceCents: price } : {}),
+    };
+    return { patch, bounds, labelBands };
+  });
+}
+
+function compactLabelBands(box: PhotoBounds, all: PhotoBounds[], header: number, footer: number): PhotoBounds[] {
+  const left = Math.max(0, box.left - 0.025), right = Math.min(1, box.right + 0.025);
+  const adjacent = all.filter((b) => left < b.right && right > b.left);
+  const top = Math.max(header, box.top - 0.085, ...adjacent.filter((b) => b.bottom <= box.top).map((b) => b.bottom));
+  const bottom = Math.min(footer, box.bottom + 0.085, ...adjacent.filter((b) => b.top >= box.bottom).map((b) => b.top));
+  return [
+    { left, right, top, bottom: box.top + 0.007 },
+    { left, right, top: box.bottom - 0.007, bottom },
+  ].filter((band) => band.bottom - band.top >= 0.025);
+}
+
+export function readCompactLabel(ocr: OcrResult) {
+  const rows: typeof ocr.tokens[] = [];
+  for (const token of [...ocr.tokens].sort((a, b) => a.y - b.y)) {
+    const row = rows.find(([first]) => Math.abs(first.y - token.y) <= Math.max(first.height, token.height) * 0.65);
+    if (row) row.push(token);
+    else rows.push([token]);
+  }
+  const labels = new Map<string, { variant: string; availableSizes: number[] }>();
+  for (const row of rows) {
+    const text = row.sort((a, b) => a.x - b.x).map((token) => token.text.trim()).join(" ");
+    const match = text.match(tagPattern) ?? text.match(/^(\d{2})\s+(\d{2}(?:[.,]5)?)$/);
+    if (!match) continue;
+    const size = Number(match[2].replace(",", "."));
+    if (size < 15 || size > 55) continue;
+    labels.set(`${match[1]}:${size}`, { variant: match[1], availableSizes: [size] });
+  }
+  return labels.size === 1 ? labels.values().next().value : undefined;
 }
 
 export function hasCompetingPrices(ocr: OcrResult): boolean {

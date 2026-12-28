@@ -2,7 +2,7 @@ import { nativeApi } from "../../modules/tenisshore-native";
 import type { CatalogRepository } from "../data/repository";
 import { cardFooterLimit, findCardPhotoBottom, findFramedCardBottom } from "../domain/cardCrop";
 import { completeSplitCard, findColumnPhotoBounds, readProductColumns } from "../domain/splitCards";
-import { findPriceBadges, hasCompetingPrices, readCompactSheet, sharedFooterPrice } from "../domain/compactCards";
+import { findPriceBadges, hasCompetingPrices, readCompactLabel, readCompactSheet, sharedFooterPrice } from "../domain/compactCards";
 import { readGridCards } from "../domain/gridCards";
 import type { CardLabel } from "../domain/cardLabels";
 import { samePhoto } from "../domain/importBatch";
@@ -87,9 +87,32 @@ export async function saveIndependentCards(
   if (!sample) return;
   const columns = readProductColumns(ocr, labels);
   const bounds = columns && findColumnPhotoBounds(sample, columns);
-  const regions = columns && bounds && bounds.length === columns.cards.length
+  const grid = columns && bounds && bounds.length === columns.cards.length
     ? columns.cards.map((card, index) => ({ ...card, bounds: bounds[index] }))
-    : readGridCards(ocr, sample, labels) ?? readCompactSheet(ocr, sample)?.map((card) => ({ ...card, ocr }));
+    : readGridCards(ocr, sample, labels);
+  const compact = grid ? undefined : readCompactSheet(ocr, sample);
+  if (compact) {
+    const variants = new Set(compact.flatMap(({ patch }) => patch.variant ? [patch.variant] : []));
+    for (const { patch, labelBands } of compact) {
+      if (patch.variant) continue;
+      const readings = new Map<string, NonNullable<ReturnType<typeof readCompactLabel>>>();
+      for (const { left, top, right, bottom } of labelBands) {
+        try {
+          const local = await native.recognizeCompactLabel?.(uri, [left, top, right, bottom]);
+          const reading = local && readCompactLabel(local);
+          if (reading) readings.set(`${reading.variant}:${reading.availableSizes[0]}`, reading);
+        } catch {
+          // Keep the crop pending even when Android cannot read a label.
+        }
+      }
+      const recovered = readings.size === 1 ? readings.values().next().value : undefined;
+      if (recovered && !variants.has(recovered.variant)) {
+        Object.assign(patch, recovered);
+        variants.add(recovered.variant);
+      }
+    }
+  }
+  const regions = grid ?? compact?.map((card) => ({ ...card, ocr }));
   if (!regions?.length) return;
   if (regions.every(({ patch }) => patch.priceCents == null) && !hasCompetingPrices(ocr)) {
     const scanTop = Math.max(0.67, ...regions.map(({ bounds }) => bounds.bottom + 0.008));
@@ -136,6 +159,7 @@ export async function saveIndependentCards(
         drafts.push({
           id: makeId(), kind: "card", imageUri: uri, ocr: region.ocr,
           columns: [], rows: [], cells: [], reviewed: false, splitProduct: true,
+          ...(compact && !region.patch.variant ? { requiresVariant: true } : {}),
           patch: { ...region.patch, ...await preparePhoto() },
         });
       }

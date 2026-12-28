@@ -72,6 +72,7 @@ export interface ImportDraft {
   sizeText?: string;
   reviewed: boolean;
   splitProduct?: boolean;
+  requiresVariant?: boolean;
 }
 export interface BackupManifest {
   version: 1 | 2;
