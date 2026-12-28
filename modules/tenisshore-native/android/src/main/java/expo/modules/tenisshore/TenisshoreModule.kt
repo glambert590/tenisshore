@@ -24,6 +24,7 @@ import java.io.File
 import java.net.URI
 import java.security.MessageDigest
 import java.util.UUID
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -53,6 +54,17 @@ class TenisshoreModule : Module() {
   @Suppress("DEPRECATION")
   private fun packageVersion(info: PackageInfo): Long =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
+
+  private fun diagnosticMetadata(report: String): JSONObject {
+    val pkg = context.packageManager.getPackageInfo(context.packageName, 0)
+    val device = JSONObject().put("manufacturer", Build.MANUFACTURER)
+      .put("model", Build.MODEL).put("android", Build.VERSION.RELEASE)
+      .put("sdk", Build.VERSION.SDK_INT).put("abi", Build.SUPPORTED_ABIS.toList().joinToString(","))
+      .put("process64Bit", android.os.Process.is64Bit())
+    val app = JSONObject().put("package", context.packageName)
+      .put("versionName", pkg.versionName).put("versionCode", packageVersion(pkg))
+    return JSONObject(report).put("device", device).put("app", app)
+  }
 
   private fun output(extension: String): File = File(context.cacheDir, "tenisshore-${UUID.randomUUID()}.$extension")
   private fun bitmap(uri: String, edge: Int = 3000): Bitmap {
@@ -247,25 +259,26 @@ class TenisshoreModule : Module() {
       } finally { source.recycle(); target.recycle() }
     }
 
-    AsyncFunction("createImportDiagnostic") { uri: String, report: String ->
-      val image = localFile(uri)
-      require(image.isFile) { "La imagen original de la importación ya no está disponible." }
-      val pkg = context.packageManager.getPackageInfo(context.packageName, 0)
-      val device = JSONObject().put("manufacturer", Build.MANUFACTURER)
-        .put("model", Build.MODEL).put("android", Build.VERSION.RELEASE)
-        .put("sdk", Build.VERSION.SDK_INT).put("abi", Build.SUPPORTED_ABIS.toList().joinToString(","))
-        .put("process64Bit", android.os.Process.is64Bit())
-      val app = JSONObject().put("package", context.packageName)
-        .put("versionName", pkg.versionName).put("versionCode", packageVersion(pkg))
-      val metadata = JSONObject(report).put("device", device).put("app", app)
-      val zip = File(context.cacheDir, "tenisshore-diagnostico-${UUID.randomUUID()}.zip")
+    AsyncFunction("createAppDiagnostic") { report: String, imageUris: List<String> ->
+      val metadata = diagnosticMetadata(report)
+      val zip = File(context.cacheDir, "tenisshore-reporte-${UUID.randomUUID()}.zip")
       try {
         ZipOutputStream(zip.outputStream().buffered()).use { out ->
+          val missing = JSONArray()
+          for ((index, uri) in imageUris.withIndex()) {
+            val name = "fotos/${index + 1}.jpg"
+            val image = runCatching { localFile(uri).takeIf { it.isFile } }.getOrNull()
+            if (image == null) {
+              missing.put(name)
+              continue
+            }
+            out.putNextEntry(ZipEntry(name))
+            image.inputStream().use { it.copyTo(out) }
+            out.closeEntry()
+          }
+          metadata.put("missingImages", missing)
           out.putNextEntry(ZipEntry("diagnostico.json"))
-          out.write(metadata.toString(2).toByteArray(Charsets.UTF_8))
-          out.closeEntry()
-          out.putNextEntry(ZipEntry("foto-procesada.jpg"))
-          image.inputStream().use { it.copyTo(out) }
+          out.write(metadata.toString().toByteArray(Charsets.UTF_8))
           out.closeEntry()
         }
         zip.toURI().toString()

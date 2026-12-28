@@ -24,7 +24,7 @@ export interface NativeApi {
     price: string,
     sizes: string,
   ): Promise<string>;
-  createImportDiagnostic(uri: string, report: string): Promise<string>;
+  createAppDiagnostic(report: string, imageUris: string[]): Promise<string>;
   createBackup(
     manifest: string,
     rootUri: string,

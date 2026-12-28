@@ -3,6 +3,8 @@ import * as Sharing from "expo-sharing";
 import type { Social } from "react-native-share";
 import { Platform } from "react-native";
 import config from "../../app.json";
+import { nativeApi } from "../../modules/tenisshore-native";
+import type { ImportDraft } from "../domain/types";
 
 export const isPreview = process.env.EXPO_PUBLIC_TENISSHORE_PREVIEW === "1";
 export const appVersion = isPreview
@@ -95,7 +97,24 @@ export function saveSupportWhatsApp(value: string): string {
   return number;
 }
 
-export async function shareAppDiagnostics(channel: "whatsapp" | "other" = "other"): Promise<void> {
+function describePendingImport(draft: ImportDraft) {
+  return {
+    ocr: draft.ocr,
+    patch: {
+      code: draft.patch.code,
+      variant: draft.patch.variant,
+      brand: draft.patch.brand,
+      priceCents: draft.patch.priceCents,
+      availableSizes: draft.patch.availableSizes,
+      sizeUnit: draft.patch.sizeUnit,
+    },
+    splitProduct: Boolean(draft.splitProduct),
+    requiresVariant: Boolean(draft.requiresVariant),
+    importEvents: draft.diagnostics ?? null,
+  };
+}
+
+export async function shareAppDiagnostics(channel: "whatsapp" | "other" = "other", drafts?: readonly ImportDraft[]): Promise<void> {
   let whatsAppNumber: string | undefined;
   let social: Social.Whatsapp | Social.Whatsappbusiness | undefined;
   let whatsAppShare: typeof import("react-native-share").default | undefined;
@@ -118,28 +137,49 @@ export async function shareAppDiagnostics(channel: "whatsapp" | "other" = "other
         try { return [JSON.parse(line) as unknown]; } catch { return []; }
       })
     : []);
-  if (!entries.length) throw new Error("Todavía no hay eventos registrados en este teléfono.");
+  if (!entries.length && !drafts?.length) throw new Error("Todavía no hay eventos ni fichas pendientes que compartir.");
   const device = Platform.OS === "android"
     ? { model: Platform.constants.Model, manufacturer: Platform.constants.Manufacturer }
     : {};
-  const report = new File(Paths.cache, "tenisshore-reporte.json");
-  if (!report.exists) report.create();
-  report.write(JSON.stringify({
-    schema: 1,
+  const report = {
+    schema: drafts ? 2 : 1,
     exportedAt: new Date().toISOString(),
     appVersion,
     platform: Platform.OS,
     platformVersion: Platform.Version,
     device,
     entries,
-  }, null, 2));
+  };
+  let uri: string;
+  let mimeType: string;
+  if (drafts) {
+    const images = new Map<string, number>();
+    const pending = drafts.map((draft) => {
+      if (!images.has(draft.imageUri)) images.set(draft.imageUri, images.size + 1);
+      return {
+        id: draft.id,
+        kind: draft.kind,
+        reviewed: draft.reviewed,
+        image: `fotos/${images.get(draft.imageUri)}.jpg`,
+        ...describePendingImport(draft),
+      };
+    });
+    uri = await nativeApi().createAppDiagnostic(JSON.stringify({ ...report, pending }), [...images.keys()]);
+    mimeType = "application/zip";
+  } else {
+    const file = new File(Paths.cache, "tenisshore-reporte.json");
+    if (!file.exists) file.create();
+    file.write(JSON.stringify(report, null, 2));
+    uri = file.uri;
+    mimeType = "application/json";
+  }
   if (whatsAppShare && social && whatsAppNumber) {
     try {
       const options = {
         social,
         whatsAppNumber,
-        url: report.uri,
-        type: "application/json",
+        url: uri,
+        type: mimeType,
         failOnCancel: false,
       };
       await whatsAppShare.shareSingle(options);
@@ -149,5 +189,5 @@ export async function shareAppDiagnostics(channel: "whatsapp" | "other" = "other
     }
     return;
   }
-  await Sharing.shareAsync(report.uri, { mimeType: "application/json", dialogTitle: "Enviar reporte de Tenisshore" });
+  await Sharing.shareAsync(uri, { mimeType, dialogTitle: "Enviar reporte de Tenisshore" });
 }
