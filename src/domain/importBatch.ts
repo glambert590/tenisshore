@@ -4,7 +4,7 @@ import { readSharedPriceCards } from "./splitCards.ts";
 import { hasMultipleCardHeadings, defaultCardLabels, readCardLabel } from "./cardLabels.ts";
 import type { CardLabel } from "./cardLabels.ts";
 import { cardPrices, normalizeCode, parseCard } from "./catalog.ts";
-import { readCardMeasurements } from "./cardSizes.ts";
+import { readCardMeasurements, sizeRetryBounds } from "./cardSizes.ts";
 import { proposeTable } from "./table.ts";
 import type { CompleteCard, ImportDiagnosticEvent, ImportDraft, OcrResult, Product } from "./types.ts";
 
@@ -77,6 +77,7 @@ export interface ImageImportPorts {
   }): Promise<{ canceled: boolean; assets: SelectedImage[] | null }>;
   keepImage(image: SelectedImage): Promise<string>;
   recognize(uri: string): Promise<OcrResult>;
+  recognizeSizeRegion?(uri: string, bounds: [number, number, number, number]): Promise<OcrResult | undefined>;
   listCatalog?(): Promise<Product[]>;
   photoSignature?(uri: string): Promise<PhotoSignature>;
   referenceUri?(product: Product): string | null;
@@ -152,8 +153,6 @@ export async function pickAndImportImages(
           : { columns: [], rows: [], cells: [] };
       const text = ocr.tokens.map((t) => t.text).join(" ");
       const fields = parseCard(text);
-      const measurements = kind === "card" ? readCardMeasurements(ocr) : undefined;
-      const availableSizes = measurements?.availableSizes;
       const normalized = text.normalize("NFD").replace(/\p{M}/gu, "");
       const explicitCode = normalized.match(/\bCODIGO\s*[:#-]?\s*([\w]+(?:[.,][\w]+)*)(?=\s|$)/i);
       const prices = cardPrices(normalized);
@@ -197,6 +196,18 @@ export async function pickAndImportImages(
         : undefined;
       if (multiple) notices.push(`Imagen ${index + 1}: hay varias fichas. Separa los recuadros en fotos distintas para importarlos.`);
       const trustedIdentity = !!(legacy || header?.brand);
+      let measurements = kind === "card" && !multiple ? readCardMeasurements(ocr) : undefined;
+      const retryBounds = !measurements && trustedIdentity && sizeRetryBounds(ocr);
+      if (retryBounds && ports.recognizeSizeRegion) {
+        try {
+          const retry = await ports.recognizeSizeRegion(imageUri, retryBounds);
+          if (retry) measurements = readCardMeasurements(retry);
+          diagnostics.push({ stage: "sizes", outcome: measurements ? "ok" : "unresolved" });
+        } catch (error) {
+          diagnostics.push(importError("sizes", error));
+        }
+      }
+      const availableSizes = measurements?.availableSizes;
       if (brand && code && trustedIdentity && price !== undefined && availableSizes?.length && ports.saveCompleteCard) {
         try {
           const outcome = await ports.saveCompleteCard({ code, brand, priceCents: price, availableSizes, sizeUnit: measurements?.sizeUnit }, imageUri, ocr);

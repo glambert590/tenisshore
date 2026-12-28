@@ -60,7 +60,7 @@ export interface ProductPatch {
   extraPhotoPaths?: string[];
 }
 export interface ImportDiagnosticEvent {
-  stage: "sampling" | "separation" | "label" | "price" | "save";
+  stage: "sampling" | "separation" | "label" | "sizes" | "price" | "save";
   outcome: "ok" | "unresolved" | "error";
   detail?: string;
   code?: string;
