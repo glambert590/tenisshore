@@ -57,26 +57,40 @@ export function readCardLabel(ocr: OcrResult, labels: readonly CardLabel[]) {
   if (!heading || second) return;
   const unit = Math.max(heading.height, 2);
   const tokens = ocr.tokens.filter((t) =>
-    t.y < heading.y - unit * 0.65 && t.y >= heading.y - unit * 4 &&
+    t.y < heading.y - unit * 0.65 && t.y >= heading.y - unit * 6 &&
     t.x >= heading.x - unit && t.height >= unit * 0.45 && t.height <= unit * 2
   );
-  const nearest = tokens
-    .filter((t) => Math.abs(t.x - heading.x) <= unit)
-    .sort((a, b) => b.y - a.y)[0];
-  if (!nearest) return;
-  const row = tokens.filter((t) => Math.abs(t.y - nearest.y) <= unit * 0.55)
-    .sort((a, b) => a.x - b.x);
-  const start = row.indexOf(nearest);
-  let line = nearest.text.trim();
-  let right = nearest.x + nearest.width;
-  for (const token of row.slice(start + 1)) {
-    if (token.x - right > unit * 1.5) break;
-    line += " " + token.text.trim();
-    right = token.x + token.width;
+  const anchors = tokens.filter((t) => Math.abs(t.x - heading.x) <= unit)
+    .sort((a, b) => b.y - a.y);
+  function readRow(anchor: typeof heading) {
+    const row = tokens.filter((t) => Math.abs(t.y - anchor.y) <= unit * 0.55)
+      .sort((a, b) => a.x - b.x);
+    let line = anchor.text.trim();
+    let right = anchor.x + anchor.width;
+    for (const token of row.slice(row.indexOf(anchor) + 1)) {
+      if (token.x - right > unit * 1.5) break;
+      line += " " + token.text.trim();
+      right = token.x + token.width;
+    }
+    return line;
   }
-  const match = line.match(labeledCode);
-  if (!match) return;
-  const key = labelKey(match[1]);
-  if (["CODIGO", "TALLA", "TALLAS", "PRECIO", "TIENDA", "USD", "CM"].includes(key)) return;
-  return { code: match[2], y: nearest.y, brand: labels.find((entry) => labelKey(entry.label) === key)?.brand };
+
+  const nearby = anchors.find((t) => t.y >= heading.y - unit * 4);
+  if (nearby) {
+    const match = readRow(nearby).match(labeledCode);
+    if (match) {
+      const key = labelKey(match[1]);
+      if (!["CODIGO", "TALLA", "TALLAS", "PRECIO", "TIENDA", "USD", "CM"].includes(key)) {
+        return { code: match[2], y: nearby.y, brand: labels.find((entry) => labelKey(entry.label) === key)?.brand };
+      }
+    }
+  }
+
+  // A taller specifications box can put the brand and code farther above TALLA.
+  const candidates = anchors.flatMap((anchor) => {
+    if (anchor.y >= heading.y - unit * 4) return [];
+    const match = readBrandedCode(readRow(anchor), labels);
+    return match ? [{ ...match, y: anchor.y }] : [];
+  });
+  if (candidates.length === 1) return candidates[0];
 }
