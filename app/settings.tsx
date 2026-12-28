@@ -125,7 +125,7 @@ export default function SettingsScreen() {
   async function sendReport(channel: "whatsapp" | "other") {
     setBusy(true);
     try {
-      await shareAppDiagnostics(channel);
+      await shareAppDiagnostics(channel, await repo.listDrafts());
     } catch (error) {
       Alert.alert("Reporte de diagnóstico", error instanceof Error ? error.message : String(error));
     } finally {
@@ -226,6 +226,7 @@ export default function SettingsScreen() {
         </Panel>
       )}
       <Panel title="Diagnóstico">
+        <Text style={styles.note}>El reporte incluye el historial de fallos y las fotos de las fichas en revisión.</Text>
         <Field
           label="WhatsApp de soporte"
           placeholder="+ código de país y número"
