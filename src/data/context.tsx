@@ -10,8 +10,9 @@ import * as SQLite from "expo-sqlite";
 import { CatalogRepository } from "./repository";
 import { ensureFolders, removeFile } from "../services/files";
 import { saveImportedCard } from "../services/cardPhotos";
+import { logAppError, shareAppDiagnostics } from "../services/appDiagnostics";
 import { applyPendingCards } from "../domain/pendingCards";
-import { ActivityIndicator, Alert, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Button, Text, View } from "react-native";
 
 const Context = createContext<CatalogRepository | null>(null);
 export function CatalogProvider({ children }: { children: ReactNode }) {
@@ -42,7 +43,8 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
           try {
             await repository.saveDraft(recovered);
             drafts.push(recovered);
-          } catch {
+          } catch (error) {
+            logAppError("catalog.recoverDraft", error);
             drafts.push(draft);
           }
         }
@@ -52,7 +54,12 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
         drafts,
         async (card, draft) => {
           if (!mounted) throw new Error("El catálogo se cerró.");
-          await saveImportedCard(repository, card, draft.imageUri, draft.ocr, draft);
+          try {
+            await saveImportedCard(repository, card, draft.imageUri, draft.ocr, draft);
+          } catch (error) {
+            logAppError("catalog.applyPending", error);
+            throw error;
+          }
           if (!draft.splitProduct) await removeFile(draft.imageUri).catch(() => undefined);
         },
         (done, total) => { if (mounted) setProgress(`Aplicando fichas pendientes: ${done} de ${total}`); },
@@ -67,6 +74,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
         }
       }
     })().catch((e) => {
+      logAppError("catalog.open", e);
       if (mounted) setError(e instanceof Error ? e.message : String(e));
     });
     return () => {
@@ -80,6 +88,11 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
           No se pudo abrir el catálogo: {error}
         </Text>
         <Text>No borres los datos de la app. Cierra y vuelve a abrir.</Text>
+        <Button title="Enviar reporte" onPress={() => {
+          void shareAppDiagnostics().catch((failure) => {
+            Alert.alert("Reporte de diagnóstico", failure instanceof Error ? failure.message : String(failure));
+          });
+        }} />
       </View>
     );
   if (!repo)

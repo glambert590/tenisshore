@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { logAppError } from "../services/appDiagnostics";
 import { useTheme, type PaletteColors } from "./Theme";
 
 const makeStyles = (colors: PaletteColors) => StyleSheet.create({
@@ -180,6 +181,7 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
   );
 }
 export function reportError(error: unknown) {
+  logAppError("action.error", error);
   Alert.alert(
     "No se pudo completar",
     error instanceof Error ? error.message : String(error),

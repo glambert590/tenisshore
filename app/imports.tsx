@@ -20,6 +20,7 @@ import {
   prepareInheritedCards,
 } from "../src/domain/draft";
 import { keepImage, photoUri, removeFile, savePhoto } from "../src/services/files";
+import { logDiagnostic } from "../src/services/appDiagnostics";
 import { shareImportDiagnostic } from "../src/services/importDiagnostic";
 import { PhotoViewer } from "../src/components/PhotoViewer";
 import { ImageCropper } from "../src/components/ImageCropper";
@@ -62,6 +63,7 @@ export default function ImportsScreen() {
       setBusy(true);
       try {
         nativeApi(); // Fail before opening the picker if this is Expo Go.
+        const batch = uuid.v4();
         const { created, errors, imported, updated, notices } = await pickAndImportImages(kind, {
           pick: (options) => Picker.launchImageLibraryAsync(options),
           keepImage: (asset) => keepImage(asset.uri, asset.width, asset.height),
@@ -79,6 +81,7 @@ export default function ImportsScreen() {
           onDraft: (draft) => {
             setDrafts((old) => [...old, draft]);
           },
+          onDiagnostic: (event, details) => logDiagnostic(event, { batch, ...details }),
           onProgress: (index, total) =>
             setProgress(`Leyendo imagen ${index} de ${total}…`),
         }, kind === "card" ? await repo.listCardLabels() : undefined);
