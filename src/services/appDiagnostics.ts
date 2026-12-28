@@ -1,5 +1,6 @@
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
+import type { Social } from "react-native-share";
 import { Platform } from "react-native";
 import config from "../../app.json";
 
@@ -73,8 +74,41 @@ export function installAppErrorLogging(): void {
   installed = true;
 }
 
-export async function shareAppDiagnostics(): Promise<void> {
-  if (!(await Sharing.isAvailableAsync())) {
+function supportContactFile() {
+  return new File(Paths.document, "diagnostico-contacto.txt");
+}
+
+export function readSupportWhatsApp(): string {
+  if (Platform.OS === "web") return "";
+  const file = supportContactFile();
+  return file.exists ? file.textSync().trim() : "";
+}
+
+export function saveSupportWhatsApp(value: string): string {
+  const number = value.replace(/[\s()+-]/g, "");
+  if (!/^[1-9]\d{6,14}$/.test(number)) {
+    throw new Error("Escribe el número de WhatsApp con el código del país.");
+  }
+  const file = supportContactFile();
+  if (!file.exists) file.create();
+  file.write(number);
+  return number;
+}
+
+export async function shareAppDiagnostics(channel: "whatsapp" | "other" = "other"): Promise<void> {
+  let whatsAppNumber: string | undefined;
+  let social: Social.Whatsapp | Social.Whatsappbusiness | undefined;
+  let whatsAppShare: typeof import("react-native-share").default | undefined;
+  if (channel === "whatsapp") {
+    whatsAppNumber = readSupportWhatsApp();
+    if (!whatsAppNumber) throw new Error("Guarda el número de soporte en Ajustes → Diagnóstico.");
+    const { default: Share, Social } = await import("react-native-share");
+    whatsAppShare = Share;
+    const regular = await Share.isPackageInstalled("com.whatsapp");
+    if (regular.isInstalled) social = Social.Whatsapp;
+    else if ((await Share.isPackageInstalled("com.whatsapp.w4b")).isInstalled) social = Social.Whatsappbusiness;
+    else throw new Error("WhatsApp no está instalado. Usa «Otras opciones de envío».");
+  } else if (!(await Sharing.isAvailableAsync())) {
     throw new Error("No hay una aplicación disponible para compartir el reporte.");
   }
   const { previous, current } = logFiles();
@@ -99,5 +133,21 @@ export async function shareAppDiagnostics(): Promise<void> {
     device,
     entries,
   }, null, 2));
+  if (whatsAppShare && social && whatsAppNumber) {
+    try {
+      const options = {
+        social,
+        whatsAppNumber,
+        url: report.uri,
+        type: "application/json",
+        failOnCancel: false,
+      };
+      await whatsAppShare.shareSingle(options);
+    } catch (error) {
+      if (error instanceof Error && /cancel|dismiss/i.test(error.message)) return;
+      throw error;
+    }
+    return;
+  }
   await Sharing.shareAsync(report.uri, { mimeType: "application/json", dialogTitle: "Enviar reporte de Tenisshore" });
 }

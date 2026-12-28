@@ -9,7 +9,7 @@ import { palettes, useTheme } from "../src/components/Theme";
 import { nativeApi } from "../modules/tenisshore-native";
 import { findAppUpdate, prepareApkUpdate } from "../src/services/appUpdate";
 import { useCatalog } from "../src/data/context";
-import { appVersion as version, isPreview, shareAppDiagnostics } from "../src/services/appDiagnostics";
+import { appVersion as version, isPreview, readSupportWhatsApp, saveSupportWhatsApp, shareAppDiagnostics } from "../src/services/appDiagnostics";
 import { exportBackup, restoreBackup } from "../src/services/backup";
 import {
   Button,
@@ -25,6 +25,8 @@ export default function SettingsScreen() {
   const { styles, colors } = useUi();
   const { palette, setPalette } = useTheme();
   const repo = useCatalog();
+  const [supportNumber, setSupportNumber] = useState("");
+  const [savedSupportNumber, setSavedSupportNumber] = useState("");
   const [busy, setBusy] = useState(false);
   const [updateStatus, setUpdateStatus] = useState("");
   const [readyApk, setReadyApk] = useState<string | null>(null);
@@ -33,6 +35,13 @@ export default function SettingsScreen() {
   const [brand, setBrand] = useState("");
   useFocusEffect(useCallback(() => {
     let active = true;
+    try {
+      const number = readSupportWhatsApp();
+      setSavedSupportNumber(number);
+      setSupportNumber(number ? `+${number}` : "");
+    } catch (error) {
+      reportError(error);
+    }
     repo.listCardLabels().then((entries) => { if (active) setLabels(entries); }).catch(reportError);
     return () => { active = false; };
   }, [repo]));
@@ -104,10 +113,19 @@ export default function SettingsScreen() {
       setBusy(false);
     }
   }
-  async function sendReport() {
+  function saveSupportNumber() {
+    try {
+      const number = saveSupportWhatsApp(supportNumber);
+      setSavedSupportNumber(number);
+      setSupportNumber(`+${number}`);
+    } catch (error) {
+      reportError(error);
+    }
+  }
+  async function sendReport(channel: "whatsapp" | "other") {
     setBusy(true);
     try {
-      await shareAppDiagnostics();
+      await shareAppDiagnostics(channel);
     } catch (error) {
       Alert.alert("Reporte de diagnóstico", error instanceof Error ? error.message : String(error));
     } finally {
@@ -208,8 +226,19 @@ export default function SettingsScreen() {
         </Panel>
       )}
       <Panel title="Diagnóstico">
-        <Text style={styles.note}>Comparte los fallos recientes guardados en este teléfono por WhatsApp o correo.</Text>
-        <Button title="Enviar reporte" onPress={sendReport} disabled={busy} />
+        <Field
+          label="WhatsApp de soporte"
+          placeholder="+ código de país y número"
+          value={supportNumber}
+          onChangeText={setSupportNumber}
+          keyboardType="phone-pad"
+          editable={!busy}
+        />
+        <Button title="Guardar número" secondary onPress={saveSupportNumber}
+          disabled={busy || !supportNumber.trim() || supportNumber === `+${savedSupportNumber}`} />
+        <Button title="Enviar reporte por WhatsApp" onPress={() => sendReport("whatsapp")}
+          disabled={busy || !savedSupportNumber || supportNumber !== `+${savedSupportNumber}`} />
+        <Button title="Otras opciones de envío" secondary onPress={() => sendReport("other")} disabled={busy} />
       </Panel>
       <Panel title="Copias de seguridad">
       <Text style={styles.subtitle}>
