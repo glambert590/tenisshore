@@ -95,8 +95,11 @@ class BrandReviewQueue {
     const formats = await this.repo.listOcrFormats();
     const pending = drafts.map((draft) => ({ draft, retries: planOcrFormatRetries(draft, formats, labels) }))
       .filter(({ draft, retries }) => retries.length || canReadMissingBrand(draft, labels));
+    const missingBrand = drafts.filter((draft) => draft.kind === "card" && !draft.patch.brand?.trim()).length;
+    const eligible = pending.filter(({ draft }) => canReadMissingBrand(draft, labels)).length;
+    if (missingBrand) logDiagnostic("brandReview.start", { missingBrand, eligible, modelAvailable: Boolean(encode) });
     if (!pending.length) return;
-    const products = encode && pending.some(({ draft }) => canReadMissingBrand(draft, labels)) ? await this.repo.list() : [];
+    const products = encode && eligible ? await this.repo.list() : [];
     const photos = new Map<string, Set<string>>();
     for (const product of [...products].sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))) {
       const reference = product.brandReference;
@@ -108,7 +111,7 @@ class BrandReviewQueue {
       photos.set(brand, paths);
     }
     const references: { brand: string; vector: number[] }[] = [];
-    if (encode && photos.size >= 2) {
+    if (encode && photos.size) {
       for (const [brand, paths] of photos) {
         for (const path of paths) {
           if (this.requested) return;
@@ -123,7 +126,12 @@ class BrandReviewQueue {
         }
       }
     }
-    const usableReferences = new Set(references.map(({ brand }) => brand)).size >= 2;
+    if (eligible) logDiagnostic("brandReview.references", {
+      confirmedBrands: photos.size,
+      confirmedPhotos: [...photos.values()].reduce((total, paths) => total + paths.size, 0),
+      usablePhotos: references.length,
+    });
+    let inferred = 0, accepted = 0, failed = 0;
     for (const { draft, retries } of pending) {
       if (this.requested) return;
       if (!this.available()) { this.requested = true; return; }
@@ -163,11 +171,16 @@ class BrandReviewQueue {
         if (this.protectedId === draft.id) { this.skipped.add(draft.id); continue; }
         if (canReadMissingBrand(updated, labels)) {
           let brand = !updated.splitProduct ? readCardLabel(updated.ocr, labels)?.brand : undefined;
-          if (!brand && encode && usableReferences) {
+          if (!brand && encode && references.length) {
             const uri = updated.patch.photoPath ? photoUri(updated.patch.photoPath)! : updated.imageUri;
             const vector = await this.embedding(uri, updated.patch.photoPath ? null : async () =>
               await detectCardBottom(uri, updated.ocr) ?? null, encode);
-            if (vector) brand = reliableBrand(vector, references);
+            if (vector) {
+              inferred++;
+              brand = reliableBrand(vector, references);
+              if (brand) accepted++;
+              logDiagnostic("brandReview.match", { code: updated.patch.code, outcome: brand ? "accepted" : "belowThreshold" });
+            }
           }
           if (brand) updated = { ...updated, patch: { ...updated.patch, brand } };
         }
@@ -176,10 +189,12 @@ class BrandReviewQueue {
         if (this.protectedId === draft.id) { this.skipped.add(draft.id); continue; }
         if (updated !== draft) await this.apply(draft, updated);
       } catch (error) {
+        failed++;
         logAppError("brandReview.card", error);
       }
       await new Promise<void>((resolve) => setTimeout(resolve, 80));
     }
+    if (eligible) logDiagnostic("brandReview.finish", { inferred, accepted, failed });
   }
 
   private async embedding(

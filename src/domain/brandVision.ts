@@ -36,7 +36,9 @@ export function reliableBrand(
   }
   const [best, runnerUp] = [...bestByBrand].sort((a, b) => b[1] - a[1]);
   // Prefer precision on near matches. Keep ambiguous and unseen brands in review.
-  if (best && runnerUp && best[1] >= 0.93 && best[1] - runnerUp[1] >= 0.08) return best[0];
+  if (!best) return;
+  if (!runnerUp) return best[1] >= 0.99 ? best[0] : undefined;
+  if (best[1] >= 0.93 && best[1] - runnerUp[1] >= 0.08) return best[0];
 }
 
 export function completeBrandReview(draft: ImportDraft, brand: string) {
