@@ -380,3 +380,27 @@ test("retains a hidden split error in the original pending card", async () => {
     stage: "separation", outcome: "error", code: "IO_ERROR", detail: "Android no pudo guardar [archivo local]",
   }]);
 });
+
+test("applies a card when its known brand and code sit farther above the size row", async () => {
+  const { repo, ports } = setup(1);
+  await repo.init();
+  ports.recognize = async () => ({
+    width: 960, height: 1280, elapsedMs: 1,
+    tokens: [
+      { text: "CONVERSE", x: 127, y: 907, width: 138, height: 27 },
+      { text: "1", x: 287, y: 907, width: 13, height: 24 },
+      { text: "TALLA", x: 112, y: 1007, width: 80, height: 19 },
+      { text: "35", x: 206, y: 1007, width: 29, height: 19 },
+      { text: "33USD", x: 710, y: 962, width: 123, height: 30 },
+    ],
+  });
+  ports.saveCompleteCard = async (card) => {
+    assert.equal(card.code, "1");
+    assert.equal(card.brand, "Converse");
+    assert.deepEqual(card.availableSizes, [35]);
+    assert.equal(card.priceCents, 3300);
+    return "created";
+  };
+  assert.deepEqual(await pickAndImportImages("card", ports),
+    { imported: 0, created: 1, updated: 0, errors: [], notices: [] });
+});
