@@ -1,3 +1,8 @@
+export interface BrandReference {
+  brand: string;
+  photoPath: string;
+}
+
 export interface Product {
   code: string;
   variant?: string;
@@ -10,6 +15,7 @@ export interface Product {
   sizeUnit?: "cm";
   availabilityKnown: boolean;
   verified?: boolean;
+  brandReference?: BrandReference;
   updatedAt: string | null;
 }
 export type CellMark = "whole" | "half" | "empty" | "pending";
@@ -55,9 +61,16 @@ export interface ProductPatch {
   priceCents?: number | null;
   availableSizes?: number[];
   verified?: boolean;
+  brandReference?: BrandReference;
   photoPath?: string | null;
   thumbnailPath?: string | null;
   extraPhotoPaths?: string[];
+}
+export interface ImportDiagnosticEvent {
+  stage: "sampling" | "separation" | "label" | "sizes" | "price" | "format" | "save";
+  outcome: "ok" | "unresolved" | "error";
+  detail?: string;
+  code?: string;
 }
 export interface ImportDraft {
   id: string;
@@ -72,6 +85,8 @@ export interface ImportDraft {
   sizeText?: string;
   reviewed: boolean;
   splitProduct?: boolean;
+  requiresVariant?: boolean;
+  diagnostics?: ImportDiagnosticEvent[];
 }
 export interface BackupManifest {
   version: 1 | 2;

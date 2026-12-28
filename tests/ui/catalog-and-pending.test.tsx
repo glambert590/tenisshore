@@ -251,7 +251,7 @@ test("an inline review saves only the selected ficha and collapses after success
   expect(tree.indexOf("67.1 pendiente")).toBeLessThan(tree.indexOf("Código de la ficha"));
   expect(tree.indexOf("Confirmar revisión de ficha")).toBeLessThan(tree.indexOf("67.2 pendiente"));
   await fireEventAsync.press(screen.getByRole("button", { name: "Confirmar revisión de ficha" }));
-  expect(mockRepo.applyImport).toHaveBeenCalledWith([{ ...complete.patch, verified: true }], [], [complete.id]);
+  expect(mockRepo.applyImport).toHaveBeenCalledWith([{ ...complete.patch, verified: true, brandReference: { brand: "Nike", photoPath: "photos/crop.jpg" } }], [], [complete.id]);
   expect(screen.queryByLabelText("Código de la ficha")).toBeNull();
   expect(screen.queryByText(/67.1 pendiente/)).toBeNull();
   expect(screen.getByText(/67.2 pendiente/)).toBeTruthy();
@@ -305,11 +305,19 @@ test("confirmation saves complete siblings and prefills only the incomplete sibl
   await fireEventAsync.press(await screen.findByRole("button", { name: /69 · 01 pendiente/ }));
   await fireEventAsync.press(screen.getByRole("button", { name: "Confirmar revisión de ficha" }));
   expect(mockRepo.applyImport).toHaveBeenCalledWith([
-    { ...shared.patch, verified: true }, { ...ready.patch, brand: "Nike", priceCents: 2500, verified: true },
+    { ...shared.patch, verified: true, brandReference: { brand: "Nike", photoPath: "photos/one.jpg" } }, { ...ready.patch, brand: "Nike", priceCents: 2500, verified: true },
   ], [], [shared.id, ready.id], { source: shared, brand: "Nike", priceCents: 2500 });
   expect(screen.queryByText(/69 · 02 pendiente/)).toBeNull();
   expect(screen.getByText(/Se guardaron 2 fichas/)).toBeTruthy();
   await fireEventAsync.press(screen.getByRole("button", { name: /69 · 03 pendiente/ }));
   expect(screen.getByDisplayValue("Nike")).toBeTruthy();
   expect(screen.getByDisplayValue("25.00")).toBeTruthy();
+});
+
+test("leaves the diagnostic export in Settings when reviewing a pending card", async () => {
+  await renderAsync(<ImportsScreen />);
+  await fireEventAsync.press(await screen.findByRole("button", { name: /67.1 pendiente/ }));
+  expect(screen.queryByRole("button", { name: "Compartir diagnóstico" })).toBeNull();
+  expect(mockRepo.applyImport).not.toHaveBeenCalled();
+  expect(screen.getByText(/67.1 pendiente/)).toBeTruthy();
 });

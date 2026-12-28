@@ -8,7 +8,9 @@ export interface NativeApi {
   openUpdatePermission(): Promise<void>;
   sampleProductSheet?(uri: string): Promise<ImageSample>;
   sampleCardPhoto?(uri: string): Promise<ImageSample>;
+  recognizeCompactLabel?(uri: string, bounds: [number, number, number, number]): Promise<OcrResult>;
   recognizePriceFooter?(uri: string, bounds: [number, number, number, number]): Promise<OcrResult>;
+  brandEmbedding?(uri: string, bottom: number | null): Promise<number[]>;
   recognize(uri: string): Promise<OcrResult>;
   photoSignature(uri: string): Promise<{ aspect: number; pixels: number[] }>;
   validateImage(uri: string): Promise<void>;
@@ -23,6 +25,7 @@ export interface NativeApi {
     price: string,
     sizes: string,
   ): Promise<string>;
+  createAppDiagnostic(report: string, imageUris: string[]): Promise<string>;
   createBackup(
     manifest: string,
     rootUri: string,

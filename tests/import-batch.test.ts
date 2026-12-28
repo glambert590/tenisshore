@@ -90,10 +90,16 @@ test("a failed photo does not discard other selected models", async () => {
     if (uri.endsWith("-1")) throw new Error("Imagen ilegible");
     return recognize(uri);
   };
+  const events: { event: string; details: Record<string, unknown> }[] = [];
+  ports.onDiagnostic = (event, details) => { events.push({ event, details }); };
   const result = await pickAndImportImages("card", ports);
   assert.equal(result.imported, 3);
   assert.equal((await repo.listDrafts()).length, 3);
   assert.match(result.errors[0], /Imagen 2: Imagen ilegible/);
+  const failed = events.find(({ event }) => event === "import.error");
+  assert.equal(failed?.details.image, 2);
+  assert.equal(failed?.details.stage, "ocr");
+  assert.equal(events.at(-1)?.details.errors, 1);
 });
 
 test("canceling batch selection leaves existing drafts intact", async () => {
@@ -352,4 +358,71 @@ test("code 90 with no brand keeps the insole measurements in centimeters for rev
   assert.deepEqual(recoverDraftMeasurements(old).patch, saved.patch);
   const edited = { ...old, sizeText: "20" };
   assert.equal(recoverDraftMeasurements(edited), edited);
+});
+
+test("retains a hidden split error in the original pending card", async () => {
+  const { repo, ports } = setup(1);
+  await repo.init();
+  ports.recognize = async () => ({
+    width: 960, height: 1280, elapsedMs: 15,
+    tokens: [
+      { text: "CÓDIGO 80", x: 400, y: 40, width: 150, height: 25 },
+      { text: "01-36", x: 500, y: 860, width: 90, height: 25 },
+    ],
+  });
+  ports.saveIndependentCards = async () => {
+    throw Object.assign(new Error("Android no pudo guardar file:///data/app/recorte.jpg"), { code: "IO_ERROR" });
+  };
+  const result = await pickAndImportImages("card", ports);
+  assert.equal(result.imported, 1);
+  const [pending] = await repo.listDrafts();
+  assert.deepEqual(pending.diagnostics, [{
+    stage: "separation", outcome: "error", code: "IO_ERROR", detail: "Android no pudo guardar [archivo local]",
+  }]);
+});
+
+test("applies a card when its known brand and code sit farther above the size row", async () => {
+  const { repo, ports } = setup(1);
+  await repo.init();
+  ports.recognize = async () => ({
+    width: 960, height: 1280, elapsedMs: 1,
+    tokens: [
+      { text: "CONVERSE", x: 127, y: 907, width: 138, height: 27 },
+      { text: "1", x: 287, y: 907, width: 13, height: 24 },
+      { text: "TALLA", x: 112, y: 1007, width: 80, height: 19 },
+      { text: "35", x: 206, y: 1007, width: 29, height: 19 },
+      { text: "33USD", x: 710, y: 962, width: 123, height: 30 },
+    ],
+  });
+  ports.saveCompleteCard = async (card) => {
+    assert.equal(card.code, "1");
+    assert.equal(card.brand, "Converse");
+    assert.deepEqual(card.availableSizes, [35]);
+    assert.equal(card.priceCents, 3300);
+    return "created";
+  };
+  assert.deepEqual(await pickAndImportImages("card", ports),
+    { imported: 0, created: 1, updated: 0, errors: [], notices: [] });
+});
+
+test("uses a current price when the old price is explicitly marked ANTES", async () => {
+  const { repo, ports } = setup(1);
+  await repo.init();
+  ports.recognize = async () => ({
+    width: 960, height: 1280, elapsedMs: 1,
+    tokens: [
+      { text: "NIKE 3", x: 127, y: 955, width: 107, height: 22 },
+      { text: "TALLA", x: 120, y: 1045, width: 80, height: 21 },
+      { text: "39 AL 42", x: 269, y: 1045, width: 178, height: 21 },
+      { text: "25USD", x: 710, y: 1008, width: 123, height: 30 },
+      { text: "ANTES", x: 694, y: 1076, width: 75, height: 20 },
+      { text: "30USD", x: 784, y: 1076, width: 100, height: 20 },
+    ],
+  });
+  ports.saveCompleteCard = async (card) => {
+    assert.equal(card.priceCents, 2500);
+    assert.deepEqual(card.availableSizes, [39, 40, 41, 42]);
+    return "created";
+  };
+  assert.equal((await pickAndImportImages("card", ports)).created, 1);
 });

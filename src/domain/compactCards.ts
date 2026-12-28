@@ -1,22 +1,57 @@
-import { cardSizeHeadings } from "./cardLabels.ts";
-import { cardPrices, parseCard } from "./catalog.ts";
+import { cardSizeHeadings, defaultCardLabels, readBrandedCode, type CardLabel } from "./cardLabels.ts";
+import { readOfferPrices } from "./cardOffers.ts";
+import { cardPrices, normalizeCode, parseCard } from "./catalog.ts";
 import type { ImageSample } from "./cardCrop.ts";
 import type { PhotoBounds } from "./splitCards.ts";
 import type { OcrResult, ProductPatch } from "./types.ts";
 
 const tagPattern = /^(\d{2})\s*[-–—]\s*(\d{2}(?:[.,]5)?)$/;
 
-export function readCompactSheet(ocr: OcrResult, sample: ImageSample) {
-  const { width, height, pixels } = sample;
-  if (width < 32 || height < 64 || pixels.length !== width * height) return;
+function compactHeading(ocr: OcrResult, labels: readonly CardLabel[]) {
   const header = ocr.tokens.filter((token) => token.y < ocr.height * 0.14)
     .sort((a, b) => a.y - b.y || a.x - b.x);
   const text = header.map((token) => token.text).join(" ");
-  const { code } = parseCard(text);
-  if (!code || (text.normalize("NFD").replace(/\p{M}/gu, "").match(/\bCODIGO\b/gi) ?? []).length !== 1) return;
-  const heading = header.find((token) => /^c[oó]digo\b/i.test(token.text.trim()));
+  const explicit = header.filter((token) => /^codigo\b/i.test(token.text.trim().normalize("NFD").replace(/\p{M}/gu, "")));
+  if (explicit.length) {
+    const { code } = parseCard(text);
+    if (code && explicit.length === 1) {
+      const { y, height } = explicit[0];
+      return { code, brand: undefined, bottom: (y + height * 1.25) / ocr.height };
+    }
+    return;
+  }
+
+  const rows: typeof header[] = [];
+  for (const token of header) {
+    const row = rows.find(([first]) => Math.abs(first.y - token.y) <= first.height * 0.55);
+    if (row) row.push(token);
+    else rows.push([token]);
+  }
+  const candidates = rows.flatMap((row) => {
+    const groups: typeof header[] = [];
+    for (const token of row.sort((a, b) => a.x - b.x)) {
+      const group = groups.at(-1);
+      const previous = group?.at(-1);
+      if (group && previous && token.x - previous.x - previous.width <= Math.max(token.height, previous.height) * 1.5) {
+        group.push(token);
+      } else groups.push([token]);
+    }
+    return groups.flatMap((group) => {
+      const match = readBrandedCode(group.map((token) => token.text.trim()).join(" "), labels);
+      if (!match) return [];
+      const bottom = Math.max(...group.map((token) => token.y + token.height * 1.25)) / ocr.height;
+      return [{ ...match, code: normalizeCode(match.code), bottom }];
+    });
+  });
+  if (candidates.length === 1) return candidates[0];
+}
+
+export function readCompactSheet(ocr: OcrResult, sample: ImageSample, labels = defaultCardLabels) {
+  const { width, height, pixels } = sample;
+  if (width < 32 || height < 64 || pixels.length !== width * height) return;
+  const heading = compactHeading(ocr, labels);
   if (!heading) return;
-  const belowHeader = (heading.y + heading.height * 1.25) / ocr.height;
+  const { code, brand, bottom: belowHeader } = heading;
   const joined = ocr.tokens.flatMap((left) => {
     if (!/^\d{2}$/.test(left.text.trim()) || left.y < ocr.height * belowHeader) return [];
     const right = ocr.tokens.find((token) => /^\d{2}$/.test(token.text.trim()) &&
@@ -39,25 +74,113 @@ export function readCompactSheet(ocr: OcrResult, sample: ImageSample) {
   const badges = findPriceBadges(sample, minPrice);
   const photoLimit = badges.length ? Math.min(0.9, ...badges.map((badge) => badge.top)) : 0.9;
   const regions = sheetPhotoRegions(sample, photoLimit, Math.max(0.05, belowHeader));
+  const offer = readOfferPrices(ocr);
+  const localOffers = offer?.filter(({ y }) => y < minPrice * ocr.height) ?? [];
+  const adjusted = new Set<number>();
+  // A promotion beside a photo can touch the frame and merge into its pixel region.
+  for (const [index, box] of regions.entries()) {
+    const tag = tags.find((tag) => tag.y >= box.top && tag.y < box.top + height * 0.1 &&
+      tag.x >= box.left && tag.x <= box.right);
+    if (!tag || !localOffers.some(({ x, y }) => x * width / ocr.width >= box.left &&
+      x * width / ocr.width < box.right && y * height / ocr.height >= box.top && y * height / ocr.height < box.bottom)) continue;
+    const peers = regions.filter((peer) => peer !== box && peer.top > box.bottom &&
+      tag.x >= peer.left && tag.x <= peer.right && peer.right - peer.left < (box.right - box.left) * 0.72);
+    if (peers.length !== 1) continue;
+    const [peer] = peers;
+    const masked = pixels.map((pixel, i) =>
+      i % width >= peer.left && i % width < peer.right && Math.floor(i / width) < box.bottom ? pixel : pixels[1]);
+    const replacement = sheetPhotoRegions({ ...sample, pixels: masked }, box.bottom / height, tag.y / height + 0.014);
+    if (replacement.length === 1) {
+      regions[index] = replacement[0];
+      adjusted.add(index);
+    }
+  }
+
   const price = sharedFooterPrice(ocr, minPrice);
-  if (regions.length !== tags.length) return;
-  const used = new Set<number>();
-  const cards: { patch: ProductPatch; bounds: PhotoBounds }[] = [];
+  const localPriceGroups = new Map<number, number[]>();
+  for (const { x, y, cents } of localOffers) {
+    const px = x * width / ocr.width, py = y * height / ocr.height;
+    const aligned = regions.flatMap((box, index) => {
+      const distance = Math.max(box.left - px, px - box.right, 0);
+      return py >= box.top && py <= box.bottom && distance <= width * 0.27 ? [index] : [];
+    });
+    if (aligned.length === 1) localPriceGroups.set(aligned[0], [...(localPriceGroups.get(aligned[0]) ?? []), cents]);
+  }
+  const footer = offer?.filter(({ y }) => y >= minPrice * ocr.height);
+  const offerFooterPrice = footer?.length === 1 && localPriceGroups.size === localOffers.length ? footer[0].cents : undefined;
+  if (regions.length < tags.length || regions.length > 12) return;
+  const assignments = new Map<number, typeof tags>();
   for (const tag of tags) {
     const candidates = regions.flatMap((box, index) => {
       const gap = Math.max(box.top - tag.y, tag.y - box.bottom);
-      return tag.x >= box.left - 2 && tag.x <= box.right + 2 && gap >= -1.5 && gap <= height * 0.085 ? [index] : [];
+      return tag.x >= box.left - width * 0.035 && tag.x <= box.right + width * 0.035 &&
+        gap >= -height * 0.012 && gap <= height * 0.085 ? [index] : [];
     });
-    if (candidates.length !== 1 || used.has(candidates[0])) return;
+    if (candidates.length !== 1) continue;
     const index = candidates[0];
-    used.add(index);
-    const { left, right, top, bottom } = regions[index];
-    cards.push({
-      patch: { code, variant: tag.variant, availableSizes: [tag.size], ...(price !== undefined ? { priceCents: price } : {}) },
-      bounds: { left: left / width, right: right / width, top: top / height, bottom: bottom / height },
-    });
+    assignments.set(index, [...(assignments.get(index) ?? []), tag]);
   }
-  return cards;
+  if (![...assignments.values()].some((group) => group.length === 1)) return;
+  return regions.map((box, index): { patch: ProductPatch; bounds: PhotoBounds; labelBands: PhotoBounds[] } => {
+    const group = assignments.get(index);
+    const tag = group?.length === 1 ? group[0] : undefined;
+    const { left, right, top, bottom } = box;
+    // Low-contrast edges can disappear from the mask, especially beside a gray shoe.
+    const neighbors = regions.filter((other) => other !== box && other.top < bottom && other.bottom > top);
+    const leftLimit = Math.max(0, ...neighbors.filter((other) => other.right <= left)
+      .map((other) => (other.right + left) / 2));
+    const rightLimit = Math.min(width, ...neighbors.filter((other) => other.left >= right)
+      .map((other) => (right + other.left) / 2));
+    const padding = adjusted.has(index) ? 0 : width * 0.035;
+    const bounds = {
+      left: Math.max(leftLimit, left - padding) / width,
+      right: Math.min(rightLimit, right + padding) / width,
+      top: top / height,
+      bottom: bottom / height,
+    };
+    const labelBands = tag ? [] : compactLabelBands(bounds, regions.map((region) => ({
+      left: region.left / width, right: region.right / width, top: region.top / height, bottom: region.bottom / height,
+    })), belowHeader, photoLimit);
+    const local = localPriceGroups.get(index);
+    const priceCents = local?.length === 1 ? local[0] : offerFooterPrice ?? price;
+    const patch: ProductPatch = {
+      code,
+      ...(brand ? { brand } : {}),
+      ...(tag ? { variant: tag.variant, availableSizes: [tag.size] } : {}),
+      ...(priceCents !== undefined ? { priceCents } : {}),
+    };
+    return { patch, bounds, labelBands };
+  });
+}
+
+function compactLabelBands(box: PhotoBounds, all: PhotoBounds[], header: number, footer: number): PhotoBounds[] {
+  const left = Math.max(0, box.left - 0.025), right = Math.min(1, box.right + 0.025);
+  const adjacent = all.filter((b) => left < b.right && right > b.left);
+  const top = Math.max(header, box.top - 0.085, ...adjacent.filter((b) => b.bottom <= box.top).map((b) => b.bottom));
+  const bottom = Math.min(footer, box.bottom + 0.085, ...adjacent.filter((b) => b.top >= box.bottom).map((b) => b.top));
+  return [
+    { left, right, top, bottom: box.top + 0.007 },
+    { left, right, top: box.bottom - 0.007, bottom },
+  ].filter((band) => band.bottom - band.top >= 0.025);
+}
+
+export function readCompactLabel(ocr: OcrResult) {
+  const rows: typeof ocr.tokens[] = [];
+  for (const token of [...ocr.tokens].sort((a, b) => a.y - b.y)) {
+    const row = rows.find(([first]) => Math.abs(first.y - token.y) <= Math.max(first.height, token.height) * 0.65);
+    if (row) row.push(token);
+    else rows.push([token]);
+  }
+  const labels = new Map<string, { variant: string; availableSizes: number[] }>();
+  for (const row of rows) {
+    const text = row.sort((a, b) => a.x - b.x).map((token) => token.text.trim()).join(" ");
+    const match = text.match(tagPattern) ?? text.match(/^(\d{2})\s+(\d{2}(?:[.,]5)?)$/);
+    if (!match) continue;
+    const size = Number(match[2].replace(",", "."));
+    if (size < 15 || size > 55) continue;
+    labels.set(`${match[1]}:${size}`, { variant: match[1], availableSizes: [size] });
+  }
+  return labels.size === 1 ? labels.values().next().value : undefined;
 }
 
 export function hasCompetingPrices(ocr: OcrResult): boolean {
@@ -116,10 +239,11 @@ export function sheetPhotoRegions(
   return regions;
 }
 
-export function hasCompactLabels(ocr: OcrResult): boolean {
-  return !cardSizeHeadings(ocr).length &&
-    ocr.tokens.some((token) => token.y < ocr.height * 0.14 && /^c[oó]digo\b/i.test(token.text.trim())) &&
-    ocr.tokens.some((token) => tagPattern.test(token.text.trim()));
+export function hasCompactLabels(ocr: OcrResult, labels = defaultCardLabels): boolean {
+  if (cardSizeHeadings(ocr).length) return false;
+  const heading = compactHeading(ocr, labels);
+  return !!heading && ocr.tokens.some((token) =>
+    token.y >= heading.bottom * ocr.height && tagPattern.test(token.text.trim()));
 }
 
 export function findPriceBadges({ width, height, pixels }: ImageSample, minTop: number): PhotoBounds[] {

@@ -1,6 +1,7 @@
 import { inheritConfirmedFields, type ConfirmedCardFields } from "../domain/draft.ts";
 import { defaultCardLabels, labelKey } from "../domain/cardLabels.ts";
 import type { CardLabel } from "../domain/cardLabels.ts";
+import type { OcrFormat } from "../domain/ocrFormats.ts";
 import type { Invoice, InvoiceTemplate } from "../domain/invoices.ts";
 import {
   applyRows,
@@ -62,6 +63,7 @@ export class CatalogRepository {
         await this.db.exec(
           "CREATE TABLE IF NOT EXISTS card_labels (label_key TEXT PRIMARY KEY NOT NULL, label TEXT NOT NULL, brand TEXT NOT NULL); CREATE TABLE IF NOT EXISTS products (code TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS drafts (id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS invoice_templates (id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS invoices (id TEXT PRIMARY KEY NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL);",
         );
+        await this.db.exec("CREATE TABLE IF NOT EXISTS ocr_formats (payload TEXT PRIMARY KEY NOT NULL, confirmed_at INTEGER NOT NULL);");
         if ((versions[0]?.user_version ?? 0) < 2) {
           const products = await this.load();
           await this.db.exec("DELETE FROM products;");
@@ -136,6 +138,28 @@ export class CatalogRepository {
       ),
     );
   }
+  listOcrFormats(): Promise<OcrFormat[]> {
+    return this.exclusive(async () => (await this.db.all<{ payload: string }>(
+      "SELECT payload FROM ocr_formats ORDER BY confirmed_at DESC",
+    )).map(({ payload }) => JSON.parse(payload) as OcrFormat));
+  }
+  saveOcrFormat(format: OcrFormat): Promise<void> {
+    return this.exclusive(() => this.transaction(async () => {
+      await this.db.run(
+        "INSERT INTO ocr_formats (payload, confirmed_at) VALUES (?, ?) ON CONFLICT(payload) DO UPDATE SET confirmed_at = excluded.confirmed_at",
+        [JSON.stringify(format), Date.now()],
+      );
+      await this.db.run("DELETE FROM ocr_formats WHERE payload IN (SELECT payload FROM ocr_formats ORDER BY confirmed_at DESC LIMIT -1 OFFSET 50)");
+    }));
+  }
+  replaceDraftIfUnchanged(previous: ImportDraft, next: ImportDraft): Promise<boolean> {
+    return this.exclusive(async () => {
+      const [stored] = await this.db.all<{ payload: string }>("SELECT payload FROM drafts WHERE id = ?", [previous.id]);
+      if (stored?.payload !== JSON.stringify(previous)) return false;
+      await this.db.run("UPDATE drafts SET payload = ? WHERE id = ?", [JSON.stringify(next), previous.id]);
+      return true;
+    });
+  }
   listDrafts(): Promise<ImportDraft[]> {
     return this.exclusive(async () =>
       (
@@ -192,16 +216,19 @@ export class CatalogRepository {
     card: CompleteCard,
     preparePhoto: () => Promise<SavedPhoto>,
     draft?: ImportDraft,
+    shouldSave?: () => boolean,
   ): Promise<"created" | "updated"> {
-    const [result] = await this.saveCompleteCards([{ card, preparePhoto }], draft);
+    const [result] = await this.saveCompleteCards([{ card, preparePhoto }], draft, [], shouldSave);
     return result;
   }
   saveCompleteCards(
     entries: readonly { card: CompleteCard; preparePhoto: () => Promise<SavedPhoto> }[],
     draft?: ImportDraft,
     pending: readonly ImportDraft[] = [],
+    shouldSave?: () => boolean,
   ): Promise<("created" | "updated")[]> {
     return this.exclusive(async () => {
+      if (shouldSave && !shouldSave()) throw new Error("La revisión de la ficha está en pausa.");
       const products: Product[] = [];
       const results: ("created" | "updated")[] = [];
       const keys = new Set<string>();
@@ -244,6 +271,7 @@ export class CatalogRepository {
           const [stored] = await this.db.all<{ payload: string }>("SELECT payload FROM drafts WHERE id = ?", [draft.id]);
           if (stored?.payload !== JSON.stringify(draft)) throw new Error("La ficha pendiente cambió durante la importación.");
         }
+        if (shouldSave && !shouldSave()) throw new Error("La revisión de la ficha está en pausa.");
         for (const product of products) await this.put(product);
         for (const item of pending) await this.db.run("INSERT INTO drafts(id, payload) VALUES (?, ?)",
           [item.id, JSON.stringify(item)]);

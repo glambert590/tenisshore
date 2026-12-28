@@ -48,7 +48,8 @@ export function readCardSizeText(ocr: OcrResult): string | undefined {
   const inline = heading.text.trim().replace(/^tallas?\s*:?\s*/i, "");
   const tolerance = Math.max(heading.height * 0.6, 2);
   const priceColumn = ocr.tokens
-    .filter((t) => /USD|\$/i.test(t.text) && t.x > heading.x + heading.width)
+    .filter((t) => /USD|\$/i.test(t.text) && t.x > heading.x + heading.width &&
+      Math.abs(t.y - heading.y) <= heading.height * 3)
     .sort((a, b) => a.x - b.x)[0];
   const amount = priceColumn && /^USD\b/i.test(priceColumn.text.trim())
     ? ocr.tokens.filter((token) =>
@@ -79,8 +80,25 @@ export function readCardSizeText(ocr: OcrResult): string | undefined {
   const sections = [inline];
   for (const line of lines) {
     const text = line.sort((a, b) => a.x - b.x).map((token) => token.text).join(" ").trim();
-    if (/^(?:tienda|precio|c[oó]digo)\b/i.test(text)) break;
+    if (/^(?:tienda|precio|antes|c[oó]digo)\b/i.test(text)) break;
     sections.push(text);
   }
   return sections.join(" ").trim();
+}
+
+// Limit a second pass to the size heading and its numeric rows.
+export function sizeRetryBounds(ocr: OcrResult): [number, number, number, number] | undefined {
+  const [heading, second] = cardSizeHeadings(ocr);
+  if (!heading || second || !ocr.width || !ocr.height) return;
+  const unit = heading.height;
+  const values = ocr.tokens.filter((token) => /^\d+[.,]?\d*$/.test(token.text.trim()) &&
+    token.y >= heading.y - unit * 0.6 && token.y <= heading.y + unit * 3 &&
+    token.x >= heading.x - unit * 0.6 && token.x < ocr.width * 0.65);
+  if (!values.some((token) => /^\d{3,}$/.test(token.text.trim()))) return;
+  return [
+    Math.max(0, heading.x - unit * 0.5) / ocr.width,
+    Math.max(0, heading.y - unit * 0.45) / ocr.height,
+    Math.min(ocr.width, Math.max(...values.map((token) => token.x + token.width)) + unit * 0.65) / ocr.width,
+    Math.min(ocr.height, Math.max(...values.map((token) => token.y + token.height)) + unit * 0.45) / ocr.height,
+  ];
 }

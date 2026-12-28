@@ -24,6 +24,9 @@ import java.io.File
 import java.net.URI
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.Executors
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -34,6 +37,8 @@ import kotlin.math.min
 class UpdateFileProvider : FileProvider()
 
 class TenisshoreModule : Module() {
+  private val visionExecutor = Executors.newSingleThreadExecutor()
+  private var brandEncoder: BrandEncoder? = null
   private val context get() = requireNotNull(appContext.reactContext)
   private fun localFile(uri: String): File {
     val file = File(URI(uri)).canonicalFile
@@ -52,6 +57,17 @@ class TenisshoreModule : Module() {
   @Suppress("DEPRECATION")
   private fun packageVersion(info: PackageInfo): Long =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
+
+  private fun diagnosticMetadata(report: String): JSONObject {
+    val pkg = context.packageManager.getPackageInfo(context.packageName, 0)
+    val device = JSONObject().put("manufacturer", Build.MANUFACTURER)
+      .put("model", Build.MODEL).put("android", Build.VERSION.RELEASE)
+      .put("sdk", Build.VERSION.SDK_INT).put("abi", Build.SUPPORTED_ABIS.toList().joinToString(","))
+      .put("process64Bit", android.os.Process.is64Bit())
+    val app = JSONObject().put("package", context.packageName)
+      .put("versionName", pkg.versionName).put("versionCode", packageVersion(pkg))
+    return JSONObject(report).put("device", device).put("app", app)
+  }
 
   private fun output(extension: String): File = File(context.cacheDir, "tenisshore-${UUID.randomUUID()}.$extension")
   private fun bitmap(uri: String, edge: Int = 3000): Bitmap {
@@ -83,6 +99,27 @@ class TenisshoreModule : Module() {
     } finally { source.recycle() }
   }
 
+  private fun prepareTextRegion(uri: String, bounds: List<Double>, invert: Boolean): Bitmap {
+    require(bounds.size == 4 && bounds.all { it.isFinite() && it in 0.0..1.0 })
+    val original = bitmap(uri, 2000)
+    return try {
+      val x = (original.width * bounds[0]).toInt()
+      val y = (original.height * bounds[1]).toInt()
+      val width = (original.width * bounds[2]).toInt() - x
+      val height = (original.height * bounds[3]).toInt() - y
+      require(width > 0 && height > 0)
+      val pixels = IntArray(width * height)
+      original.getPixels(pixels, 0, width, x, y, width, height)
+      for (i in pixels.indices) {
+        val rgb = pixels[i]
+        val luma = (77 * Color.red(rgb) + 150 * Color.green(rgb) + 29 * Color.blue(rgb)) / 256
+        val tone = (if (invert) (225 - luma) * 3 else (luma - 55) * 2).coerceIn(0, 255)
+        pixels[i] = Color.rgb(tone, tone, tone)
+      }
+      Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+    } finally { original.recycle() }
+  }
+
   private fun recognizeBitmap(source: Bitmap, promise: Promise) {
     val start = SystemClock.elapsedRealtime()
     val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -99,6 +136,30 @@ class TenisshoreModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("TenisshoreNative")
+
+    OnDestroy {
+      visionExecutor.execute { brandEncoder?.close() }
+      visionExecutor.shutdown()
+    }
+
+    AsyncFunction("brandEmbedding") { uri: String, bottom: Double?, promise: Promise ->
+      visionExecutor.execute {
+        try {
+          android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+          val encoder = brandEncoder ?: BrandEncoder(context).also { brandEncoder = it }
+          val photo = bitmap(uri, 512)
+          try {
+            promise.resolve(encoder.encode(photo, bottom))
+          } finally {
+            photo.recycle()
+          }
+        } catch (error: Exception) {
+          promise.reject("BRAND_VISION_FAILED", error.message, error)
+        } catch (error: LinkageError) {
+          promise.reject("BRAND_VISION_UNAVAILABLE", error.message, error)
+        }
+      }
+    }
 
     AsyncFunction("verifyUpdateApk") { uri: String, expected: String ->
       val hash = MessageDigest.getInstance("SHA-256")
@@ -170,26 +231,11 @@ class TenisshoreModule : Module() {
     }
 
     AsyncFunction("recognizePriceFooter") { uri: String, bounds: List<Double>, promise: Promise ->
-      require(bounds.size == 4 && bounds.all { it.isFinite() && it in 0.0..1.0 })
-      val original = bitmap(uri, 2000)
-      val target = try {
-        val x = (original.width * bounds[0]).toInt()
-        val y = (original.height * bounds[1]).toInt()
-        val width = (original.width * bounds[2]).toInt() - x
-        val height = (original.height * bounds[3]).toInt() - y
-        require(width > 0 && height > 0)
-        val pixels = IntArray(width * height)
-        original.getPixels(pixels, 0, width, x, y, width, height)
-        for (i in pixels.indices) {
-          val rgb = pixels[i]
-          val luma = (77 * Color.red(rgb) + 150 * Color.green(rgb) + 29 * Color.blue(rgb)) / 256
-          // White lettering becomes dark. The brown badge becomes a light background.
-          val tone = ((225 - luma) * 3).coerceIn(0, 255)
-          pixels[i] = Color.rgb(tone, tone, tone)
-        }
-        Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
-      } finally { original.recycle() }
-      recognizeBitmap(target, promise)
+      recognizeBitmap(prepareTextRegion(uri, bounds, true), promise)
+    }
+
+    AsyncFunction("recognizeCompactLabel") { uri: String, bounds: List<Double>, promise: Promise ->
+      recognizeBitmap(prepareTextRegion(uri, bounds, false), promise)
     }
 
     // Coordinates are normalized, clockwise: top-left, top-right, bottom-right, bottom-left.
@@ -238,6 +284,32 @@ class TenisshoreModule : Module() {
         sizeLines.forEachIndexed { index, text -> canvas.drawText(text, 50f, photoHeight + 228f + index * 46, paint) }
         writeJpeg(target).toURI().toString()
       } finally { source.recycle(); target.recycle() }
+    }
+
+    AsyncFunction("createAppDiagnostic") { report: String, imageUris: List<String> ->
+      val metadata = diagnosticMetadata(report)
+      val zip = File(context.cacheDir, "tenisshore-reporte-${UUID.randomUUID()}.zip")
+      try {
+        ZipOutputStream(zip.outputStream().buffered()).use { out ->
+          val missing = JSONArray()
+          for ((index, uri) in imageUris.withIndex()) {
+            val name = "fotos/${index + 1}.jpg"
+            val image = runCatching { localFile(uri).takeIf { it.isFile } }.getOrNull()
+            if (image == null) {
+              missing.put(name)
+              continue
+            }
+            out.putNextEntry(ZipEntry(name))
+            image.inputStream().use { it.copyTo(out) }
+            out.closeEntry()
+          }
+          metadata.put("missingImages", missing)
+          out.putNextEntry(ZipEntry("diagnostico.json"))
+          out.write(metadata.toString().toByteArray(Charsets.UTF_8))
+          out.closeEntry()
+        }
+        zip.toURI().toString()
+      } catch (error: Throwable) { zip.delete(); throw error }
     }
 
     AsyncFunction("createBackup") { manifest: String, rootUri: String, paths: List<String> ->

@@ -6,10 +6,10 @@ import { Alert, Platform, Pressable, Text, View } from "react-native";
 import * as Picker from "expo-document-picker";
 import * as Sharing from "expo-sharing";
 import { palettes, useTheme } from "../src/components/Theme";
-import config from "../app.json";
 import { nativeApi } from "../modules/tenisshore-native";
 import { findAppUpdate, prepareApkUpdate } from "../src/services/appUpdate";
 import { useCatalog } from "../src/data/context";
+import { appVersion as version, isPreview, readSupportWhatsApp, saveSupportWhatsApp, shareAppDiagnostics } from "../src/services/appDiagnostics";
 import { exportBackup, restoreBackup } from "../src/services/backup";
 import {
   Button,
@@ -21,15 +21,12 @@ import {
   reportError,
   useUi,
 } from "../src/components/ui";
-const isPreview = process.env.EXPO_PUBLIC_TENISSHORE_PREVIEW === "1";
-const version = isPreview
-  ? process.env.EXPO_PUBLIC_TENISSHORE_PREVIEW_VERSION ?? `${config.expo.version}-prueba.1`
-  : config.expo.version;
-
 export default function SettingsScreen() {
   const { styles, colors } = useUi();
   const { palette, setPalette } = useTheme();
   const repo = useCatalog();
+  const [supportNumber, setSupportNumber] = useState("");
+  const [savedSupportNumber, setSavedSupportNumber] = useState("");
   const [busy, setBusy] = useState(false);
   const [updateStatus, setUpdateStatus] = useState("");
   const [readyApk, setReadyApk] = useState<string | null>(null);
@@ -38,6 +35,13 @@ export default function SettingsScreen() {
   const [brand, setBrand] = useState("");
   useFocusEffect(useCallback(() => {
     let active = true;
+    try {
+      const number = readSupportWhatsApp();
+      setSavedSupportNumber(number);
+      setSupportNumber(number ? `+${number}` : "");
+    } catch (error) {
+      reportError(error);
+    }
     repo.listCardLabels().then((entries) => { if (active) setLabels(entries); }).catch(reportError);
     return () => { active = false; };
   }, [repo]));
@@ -105,6 +109,25 @@ export default function SettingsScreen() {
       setReadyApk(null);
       setUpdateStatus("");
       reportError(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function saveSupportNumber() {
+    try {
+      const number = saveSupportWhatsApp(supportNumber);
+      setSavedSupportNumber(number);
+      setSupportNumber(`+${number}`);
+    } catch (error) {
+      reportError(error);
+    }
+  }
+  async function sendReport(channel: "whatsapp" | "other") {
+    setBusy(true);
+    try {
+      await shareAppDiagnostics(channel, await repo.listDrafts());
+    } catch (error) {
+      Alert.alert("Reporte de diagnóstico", error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
     }
@@ -202,6 +225,22 @@ export default function SettingsScreen() {
           {!!updateStatus && <Text accessibilityLiveRegion="polite" style={styles.note}>{updateStatus}</Text>}
         </Panel>
       )}
+      <Panel title="Diagnóstico">
+        <Text style={styles.note}>El reporte incluye el historial de fallos y las fotos de las fichas en revisión.</Text>
+        <Field
+          label="WhatsApp de soporte"
+          placeholder="+ código de país y número"
+          value={supportNumber}
+          onChangeText={setSupportNumber}
+          keyboardType="phone-pad"
+          editable={!busy}
+        />
+        <Button title="Guardar número" secondary onPress={saveSupportNumber}
+          disabled={busy || !supportNumber.trim() || supportNumber === `+${savedSupportNumber}`} />
+        <Button title="Enviar reporte por WhatsApp" onPress={() => sendReport("whatsapp")}
+          disabled={busy || !savedSupportNumber || supportNumber !== `+${savedSupportNumber}`} />
+        <Button title="Otras opciones de envío" secondary onPress={() => sendReport("other")} disabled={busy} />
+      </Panel>
       <Panel title="Copias de seguridad">
       <Text style={styles.subtitle}>
         Los datos están en este teléfono. Guarda una copia fuera de la app antes
