@@ -24,6 +24,7 @@ import java.io.File
 import java.net.URI
 import java.security.MessageDigest
 import java.util.UUID
+import org.json.JSONObject
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -244,6 +245,31 @@ class TenisshoreModule : Module() {
         sizeLines.forEachIndexed { index, text -> canvas.drawText(text, 50f, photoHeight + 228f + index * 46, paint) }
         writeJpeg(target).toURI().toString()
       } finally { source.recycle(); target.recycle() }
+    }
+
+    AsyncFunction("createImportDiagnostic") { uri: String, report: String ->
+      val image = localFile(uri)
+      require(image.isFile) { "La imagen original de la importación ya no está disponible." }
+      val pkg = context.packageManager.getPackageInfo(context.packageName, 0)
+      val device = JSONObject().put("manufacturer", Build.MANUFACTURER)
+        .put("model", Build.MODEL).put("android", Build.VERSION.RELEASE)
+        .put("sdk", Build.VERSION.SDK_INT).put("abi", Build.SUPPORTED_ABIS.toList().joinToString(","))
+        .put("process64Bit", android.os.Process.is64Bit())
+      val app = JSONObject().put("package", context.packageName)
+        .put("versionName", pkg.versionName).put("versionCode", packageVersion(pkg))
+      val metadata = JSONObject(report).put("device", device).put("app", app)
+      val zip = File(context.cacheDir, "tenisshore-diagnostico-${UUID.randomUUID()}.zip")
+      try {
+        ZipOutputStream(zip.outputStream().buffered()).use { out ->
+          out.putNextEntry(ZipEntry("diagnostico.json"))
+          out.write(metadata.toString(2).toByteArray(Charsets.UTF_8))
+          out.closeEntry()
+          out.putNextEntry(ZipEntry("foto-procesada.jpg"))
+          image.inputStream().use { it.copyTo(out) }
+          out.closeEntry()
+        }
+        zip.toURI().toString()
+      } catch (error: Throwable) { zip.delete(); throw error }
     }
 
     AsyncFunction("createBackup") { manifest: String, rootUri: String, paths: List<String> ->

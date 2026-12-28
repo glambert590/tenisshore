@@ -20,6 +20,7 @@ import {
   prepareInheritedCards,
 } from "../src/domain/draft";
 import { keepImage, photoUri, removeFile, savePhoto } from "../src/services/files";
+import { shareImportDiagnostic } from "../src/services/importDiagnostic";
 import { PhotoViewer } from "../src/components/PhotoViewer";
 import { ImageCropper } from "../src/components/ImageCropper";
 import { TableEditor } from "../src/components/TableEditor";
@@ -152,6 +153,17 @@ export default function ImportsScreen() {
         return next;
       });
       setDrafts((old) => old.map((d) => d.id === updated.id ? updated : d));
+    } catch (error) {
+      reportError(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function exportDiagnostic(draft: ImportDraft) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await shareImportDiagnostic(draft);
     } catch (error) {
       reportError(error);
     } finally {
@@ -310,6 +322,9 @@ export default function ImportsScreen() {
                 fragmentos · {active.ocr.width}×{active.ocr.height}. La lectura aún
                 requiere revisión.
               </Text>
+              {active.kind === "card" && (
+                <Button title="Compartir diagnóstico" secondary disabled={busy} onPress={() => exportDiagnostic(active)} />
+              )}
               {active.kind === "card" && !active.splitProduct && (hasMultipleCardHeadings(active.ocr) || hasCompactLabels(active.ocr)) && (
                 <Text style={styles.note}>
                   La app no pudo separar todos los productos con seguridad. Consulta la imagen completa antes de guardar.

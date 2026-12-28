@@ -22,6 +22,7 @@ const mockRepo = {
   saveDraft: jest.fn<(value: ImportDraft) => Promise<void>>(),
 };
 const mockRecognize = jest.fn();
+const mockShareDiagnostic = jest.fn<(draft: ImportDraft) => Promise<void>>();
 const mockSavePhoto = jest.fn<(uri: string) => Promise<{ photoPath: string; thumbnailPath: string }>>();
 const mockPick = jest.fn<() => Promise<{ canceled: true; assets: null }>>();
 
@@ -39,6 +40,9 @@ jest.mock("expo-image-picker", () => ({
   launchImageLibraryAsync: (...args: unknown[]) => mockPick(...(args as [])),
 }));
 jest.mock("../../modules/tenisshore-native", () => ({ nativeApi: () => ({ recognize: mockRecognize }) }));
+jest.mock("../../src/services/importDiagnostic", () => ({
+  shareImportDiagnostic: (draft: ImportDraft) => mockShareDiagnostic(draft),
+}));
 jest.mock("../../src/services/files", () => ({
   savePhoto: (uri: string) => mockSavePhoto(uri),
   photoUri: (path: string | null) => (path ? `file:///catalog/${path}` : null),
@@ -312,4 +316,13 @@ test("confirmation saves complete siblings and prefills only the incomplete sibl
   await fireEventAsync.press(screen.getByRole("button", { name: /69 · 03 pendiente/ }));
   expect(screen.getByDisplayValue("Nike")).toBeTruthy();
   expect(screen.getByDisplayValue("25.00")).toBeTruthy();
+});
+
+test("shares only the selected pending card for diagnosis and leaves it pending", async () => {
+  await renderAsync(<ImportsScreen />);
+  await fireEventAsync.press(await screen.findByRole("button", { name: /67.1 pendiente/ }));
+  await fireEventAsync.press(screen.getByRole("button", { name: "Compartir diagnóstico" }));
+  expect(mockShareDiagnostic).toHaveBeenCalledWith(draft);
+  expect(mockRepo.applyImport).not.toHaveBeenCalled();
+  expect(screen.getByText(/67.1 pendiente/)).toBeTruthy();
 });
