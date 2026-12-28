@@ -1,3 +1,4 @@
+import { importError } from "./importDiagnostics.ts";
 import { hasCompactLabels } from "./compactCards.ts";
 import { readSharedPriceCards } from "./splitCards.ts";
 import { hasMultipleCardHeadings, defaultCardLabels, readCardLabel } from "./cardLabels.ts";
@@ -5,7 +6,7 @@ import type { CardLabel } from "./cardLabels.ts";
 import { cardPrices, normalizeCode, parseCard } from "./catalog.ts";
 import { readCardMeasurements } from "./cardSizes.ts";
 import { proposeTable } from "./table.ts";
-import type { CompleteCard, ImportDraft, OcrResult, Product } from "./types.ts";
+import type { CompleteCard, ImportDiagnosticEvent, ImportDraft, OcrResult, Product } from "./types.ts";
 
 const brands = [
   "Nike", "Timberland", "Puma", "Vans", "Converse", "Balenciaga",
@@ -82,7 +83,7 @@ export interface ImageImportPorts {
   applyVerifiedStock?(code: string, priceCents?: number, sizes?: number[], brand?: string): Promise<boolean>;
   saveCompleteCard?(card: CompleteCard, uri: string, ocr: OcrResult): Promise<"created" | "updated">;
   saveSplitCards?(uri: string, plan: NonNullable<ReturnType<typeof readSharedPriceCards>>): Promise<("created" | "updated")[] | undefined>;
-  saveIndependentCards?(uri: string, ocr: OcrResult, labels: readonly CardLabel[]): Promise<{
+  saveIndependentCards?(uri: string, ocr: OcrResult, labels: readonly CardLabel[], diagnostics: ImportDiagnosticEvent[]): Promise<{
     outcomes: ("created" | "updated")[]; drafts: ImportDraft[];
   } | undefined>;
   repairMatchingPhoto?(code: string, brand: string, image: string, ocr: OcrResult): Promise<void>;
@@ -148,10 +149,11 @@ export async function pickAndImportImages(
       const explicitCode = normalized.match(/\bCODIGO\s*[:#-]?\s*([\w]+(?:[.,][\w]+)*)(?=\s|$)/i);
       const prices = cardPrices(normalized);
       const price = prices.length && prices.every((n) => n === prices[0]) ? prices[0] : undefined;
+      const diagnostics: ImportDiagnosticEvent[] = [];
       const multiple = kind === "card" && (hasMultipleCardHeadings(ocr) || hasCompactLabels(ocr));
       if (multiple && ports.saveIndependentCards) {
         try {
-          const result = await ports.saveIndependentCards(imageUri, ocr, labels);
+          const result = await ports.saveIndependentCards(imageUri, ocr, labels, diagnostics);
           if (result) {
             created += result.outcomes.filter((outcome) => outcome === "created").length;
             updated += result.outcomes.filter((outcome) => outcome === "updated").length;
@@ -160,8 +162,8 @@ export async function pickAndImportImages(
             if (!result.drafts.length) await ports.discardImage?.(imageUri).catch(() => undefined);
             continue;
           }
-        } catch {
-          // Keep the original available for review if the group could not be saved.
+        } catch (error) {
+          if (diagnostics.at(-1)?.outcome !== "error") diagnostics.push(importError("separation", error));
         }
       }
       if (multiple && ports.saveSplitCards) {
@@ -174,8 +176,8 @@ export async function pickAndImportImages(
             await ports.discardImage?.(imageUri).catch(() => undefined);
             continue;
           }
-        } catch {
-          // The source image stays available for review if splitting or saving fails.
+        } catch (error) {
+          diagnostics.push(importError("separation", error));
         }
       }
       const legacy = explicitCode && (normalized.match(/\bCODIGO\b/gi) ?? []).length === 1
@@ -197,7 +199,8 @@ export async function pickAndImportImages(
           }
           await ports.discardImage?.(imageUri).catch(() => undefined);
           continue;
-        } catch {
+        } catch (error) {
+          diagnostics.push(importError("save", error));
           notices.push(`Imagen ${index + 1}: no se pudo guardar automáticamente. La ficha quedó en revisión.`);
         }
       } else if (
@@ -229,6 +232,7 @@ export async function pickAndImportImages(
             : {}),
         },
         reviewed: false,
+        ...(diagnostics.length ? { diagnostics } : {}),
       };
       await ports.saveDraft(draft);
       ports.onDraft(draft);

@@ -71,7 +71,7 @@ export default function ImportsScreen() {
           referenceUri: (product) => photoUri(product.thumbnailPath ?? product.photoPath),
           applyVerifiedStock: (code, price, sizes, brand) => repo.applyVerifiedCardStock(code, price, sizes, brand),
           saveCompleteCard: (card, uri, ocr) => saveImportedCard(repo, card, uri, ocr),
-          saveIndependentCards: (uri, ocr, labels) => saveIndependentCards(repo, uri, ocr, labels, () => uuid.v4()),
+          saveIndependentCards: (uri, ocr, labels, diagnostics) => saveIndependentCards(repo, uri, ocr, labels, () => uuid.v4(), diagnostics),
           repairMatchingPhoto: (code, brand, uri, ocr) => repairMatchingCardPhoto(repo, code, brand, uri, ocr),
           discardImage: removeFile,
           makeId: () => uuid.v4(),
