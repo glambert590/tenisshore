@@ -25,6 +25,12 @@ export function cardSizeHeadings(ocr: OcrResult) {
 
 const labeledCode = /^(\p{L}[\p{L}\d -]*?)(?:\s*[:#]\s*|\s+)(\d+(?:[.,]\d+)*[A-Z]?)$/iu;
 
+export function readBrandedCode(text: string, labels: readonly CardLabel[]) {
+  const match = text.trim().match(labeledCode);
+  const brand = match && labels.find((entry) => labelKey(entry.label) === labelKey(match[1]))?.brand;
+  if (match && brand) return { code: match[2], brand };
+}
+
 export function hasMultipleCardHeadings(ocr: OcrResult): boolean {
   const headings = cardSizeHeadings(ocr);
   if (headings.length > 1) return true;

@@ -105,7 +105,7 @@ export async function saveIndependentCards(
   const grid = columns && bounds && bounds.length === columns.cards.length
     ? columns.cards.map((card, index) => ({ ...card, bounds: bounds[index] }))
     : readGridCards(ocr, sample, labels);
-  const compact = grid ? undefined : readCompactSheet(ocr, sample);
+  const compact = grid ? undefined : readCompactSheet(ocr, sample, labels);
   if (compact) {
     const variants = new Set(compact.flatMap(({ patch }) => patch.variant ? [patch.variant] : []));
     for (const { patch, labelBands } of compact) {

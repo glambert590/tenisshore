@@ -1,22 +1,56 @@
-import { cardSizeHeadings } from "./cardLabels.ts";
-import { cardPrices, parseCard } from "./catalog.ts";
+import { cardSizeHeadings, defaultCardLabels, readBrandedCode, type CardLabel } from "./cardLabels.ts";
+import { cardPrices, normalizeCode, parseCard } from "./catalog.ts";
 import type { ImageSample } from "./cardCrop.ts";
 import type { PhotoBounds } from "./splitCards.ts";
 import type { OcrResult, ProductPatch } from "./types.ts";
 
 const tagPattern = /^(\d{2})\s*[-–—]\s*(\d{2}(?:[.,]5)?)$/;
 
-export function readCompactSheet(ocr: OcrResult, sample: ImageSample) {
-  const { width, height, pixels } = sample;
-  if (width < 32 || height < 64 || pixels.length !== width * height) return;
+function compactHeading(ocr: OcrResult, labels: readonly CardLabel[]) {
   const header = ocr.tokens.filter((token) => token.y < ocr.height * 0.14)
     .sort((a, b) => a.y - b.y || a.x - b.x);
   const text = header.map((token) => token.text).join(" ");
-  const { code } = parseCard(text);
-  if (!code || (text.normalize("NFD").replace(/\p{M}/gu, "").match(/\bCODIGO\b/gi) ?? []).length !== 1) return;
-  const heading = header.find((token) => /^c[oó]digo\b/i.test(token.text.trim()));
+  const explicit = header.filter((token) => /^c[oó]digo\b/i.test(token.text.trim()));
+  if (explicit.length) {
+    const { code } = parseCard(text);
+    if (code && explicit.length === 1) {
+      const { y, height } = explicit[0];
+      return { code, brand: undefined, bottom: (y + height * 1.25) / ocr.height };
+    }
+    return;
+  }
+
+  const rows: typeof header[] = [];
+  for (const token of header) {
+    const row = rows.find(([first]) => Math.abs(first.y - token.y) <= first.height * 0.55);
+    if (row) row.push(token);
+    else rows.push([token]);
+  }
+  const candidates = rows.flatMap((row) => {
+    const groups: typeof header[] = [];
+    for (const token of row.sort((a, b) => a.x - b.x)) {
+      const group = groups.at(-1);
+      const previous = group?.at(-1);
+      if (group && previous && token.x - previous.x - previous.width <= Math.max(token.height, previous.height) * 1.5) {
+        group.push(token);
+      } else groups.push([token]);
+    }
+    return groups.flatMap((group) => {
+      const match = readBrandedCode(group.map((token) => token.text.trim()).join(" "), labels);
+      if (!match) return [];
+      const bottom = Math.max(...group.map((token) => token.y + token.height * 1.25)) / ocr.height;
+      return [{ ...match, code: normalizeCode(match.code), bottom }];
+    });
+  });
+  if (candidates.length === 1) return candidates[0];
+}
+
+export function readCompactSheet(ocr: OcrResult, sample: ImageSample, labels = defaultCardLabels) {
+  const { width, height, pixels } = sample;
+  if (width < 32 || height < 64 || pixels.length !== width * height) return;
+  const heading = compactHeading(ocr, labels);
   if (!heading) return;
-  const belowHeader = (heading.y + heading.height * 1.25) / ocr.height;
+  const { code, brand, bottom: belowHeader } = heading;
   const joined = ocr.tokens.flatMap((left) => {
     if (!/^\d{2}$/.test(left.text.trim()) || left.y < ocr.height * belowHeader) return [];
     const right = ocr.tokens.find((token) => /^\d{2}$/.test(token.text.trim()) &&
@@ -57,12 +91,25 @@ export function readCompactSheet(ocr: OcrResult, sample: ImageSample) {
     const group = assignments.get(index);
     const tag = group?.length === 1 ? group[0] : undefined;
     const { left, right, top, bottom } = box;
-    const bounds = { left: left / width, right: right / width, top: top / height, bottom: bottom / height };
+    // Low-contrast edges can disappear from the mask, especially beside a gray shoe.
+    const neighbors = regions.filter((other) => other !== box && other.top < bottom && other.bottom > top);
+    const leftLimit = Math.max(0, ...neighbors.filter((other) => other.right <= left)
+      .map((other) => (other.right + left) / 2));
+    const rightLimit = Math.min(width, ...neighbors.filter((other) => other.left >= right)
+      .map((other) => (right + other.left) / 2));
+    const padding = width * 0.035;
+    const bounds = {
+      left: Math.max(leftLimit, left - padding) / width,
+      right: Math.min(rightLimit, right + padding) / width,
+      top: top / height,
+      bottom: bottom / height,
+    };
     const labelBands = tag ? [] : compactLabelBands(bounds, regions.map((region) => ({
       left: region.left / width, right: region.right / width, top: region.top / height, bottom: region.bottom / height,
     })), belowHeader, photoLimit);
     const patch: ProductPatch = {
       code,
+      ...(brand ? { brand } : {}),
       ...(tag ? { variant: tag.variant, availableSizes: [tag.size] } : {}),
       ...(price !== undefined ? { priceCents: price } : {}),
     };
@@ -156,10 +203,11 @@ export function sheetPhotoRegions(
   return regions;
 }
 
-export function hasCompactLabels(ocr: OcrResult): boolean {
-  return !cardSizeHeadings(ocr).length &&
-    ocr.tokens.some((token) => token.y < ocr.height * 0.14 && /^c[oó]digo\b/i.test(token.text.trim())) &&
-    ocr.tokens.some((token) => tagPattern.test(token.text.trim()));
+export function hasCompactLabels(ocr: OcrResult, labels = defaultCardLabels): boolean {
+  if (cardSizeHeadings(ocr).length) return false;
+  const heading = compactHeading(ocr, labels);
+  return !!heading && ocr.tokens.some((token) =>
+    token.y >= heading.bottom * ocr.height && tagPattern.test(token.text.trim()));
 }
 
 export function findPriceBadges({ width, height, pixels }: ImageSample, minTop: number): PhotoBounds[] {

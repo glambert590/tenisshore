@@ -8,7 +8,7 @@ import { useCatalog } from "../src/data/context";
 import type { ImportDraft, SavedPhoto } from "../src/domain/types";
 import { repairMatchingCardPhoto, saveCardPhoto, saveImportedCard, saveIndependentCards } from "../src/services/cardPhotos";
 import { hasCompactLabels } from "../src/domain/compactCards";
-import { hasMultipleCardHeadings } from "../src/domain/cardLabels";
+import { defaultCardLabels, hasMultipleCardHeadings, type CardLabel } from "../src/domain/cardLabels";
 import { displayCode } from "../src/domain/catalog";
 import { pickAndImportImages } from "../src/domain/importBatch";
 import {
@@ -48,6 +48,7 @@ export default function ImportsScreen() {
     [progress, setProgress] = useState(""),
     [crop, setCrop] = useState(false);
   const [originalUri, setOriginalUri] = useState<string | null>(null);
+  const [cardLabels, setCardLabels] = useState<readonly CardLabel[]>(defaultCardLabels);
   const [knownBrands, setKnownBrands] = useState<string[]>([]);
   const confirming = useRef(false);
   const [confirmation, setConfirmation] = useState("");
@@ -114,6 +115,7 @@ export default function ImportsScreen() {
         const [stored, products, labels] = await Promise.all([repo.listDrafts(), repo.list(), repo.listCardLabels()]);
         if (canceled) return;
         setDrafts(stored);
+        setCardLabels(labels);
         setKnownBrands([...new Set([...products.flatMap((p) => p.brand ? [p.brand] : []), ...labels.map((entry) => entry.brand)])].sort());
       })().catch(reportError);
       return () => {
@@ -328,7 +330,7 @@ export default function ImportsScreen() {
               {active.kind === "card" && (
                 <Button title="Compartir diagnóstico" secondary disabled={busy} onPress={() => exportDiagnostic(active)} />
               )}
-              {active.kind === "card" && !active.splitProduct && (hasMultipleCardHeadings(active.ocr) || hasCompactLabels(active.ocr)) && (
+              {active.kind === "card" && !active.splitProduct && (hasMultipleCardHeadings(active.ocr) || hasCompactLabels(active.ocr, cardLabels)) && (
                 <Text style={styles.note}>
                   La app no pudo separar todos los productos con seguridad. Consulta la imagen completa antes de guardar.
                 </Text>
