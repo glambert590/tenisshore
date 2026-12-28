@@ -11,7 +11,7 @@ function compactHeading(ocr: OcrResult, labels: readonly CardLabel[]) {
   const header = ocr.tokens.filter((token) => token.y < ocr.height * 0.14)
     .sort((a, b) => a.y - b.y || a.x - b.x);
   const text = header.map((token) => token.text).join(" ");
-  const explicit = header.filter((token) => /^c[oó]digo\b/i.test(token.text.trim()));
+  const explicit = header.filter((token) => /^codigo\b/i.test(token.text.trim().normalize("NFD").replace(/\p{M}/gu, "")));
   if (explicit.length) {
     const { code } = parseCard(text);
     if (code && explicit.length === 1) {
