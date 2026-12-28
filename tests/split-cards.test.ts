@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defaultCardLabels, hasMultipleCardHeadings } from "../src/domain/cardLabels.ts";
 import { blankProduct, filterProducts } from "../src/domain/catalog.ts";
-import { readCompactLabel, readCompactSheet } from "../src/domain/compactCards.ts";
+import { hasCompactLabels, readCompactLabel, readCompactSheet } from "../src/domain/compactCards.ts";
 import { findColumnPhotoBounds, findSplitPhotoBounds, readProductColumns, readSharedPriceCards } from "../src/domain/splitCards.ts";
 import type { OcrToken } from "../src/domain/types.ts";
 
@@ -104,6 +104,19 @@ test("a compact sheet keeps subcodes with leading zeros and associates different
     { code: "69", variant: "02", availableSizes: [36] },
   ]);
   assert.ok(cards && cards[0].bounds.right < cards[1].bounds.left);
+
+  const branded = { ...input, tokens: [t("NIKE", 250, 60, 50), t("39", 312, 60, 23), ...input.tokens.slice(1)] };
+  assert.equal(hasCompactLabels(branded), true);
+  assert.deepEqual(readCompactSheet(branded, sample)?.map(({ patch }) => patch),
+    cards?.map(({ patch }) => ({ ...patch, code: "39", brand: "Nike" })));
+
+  const single = { ...branded, tokens: branded.tokens.slice(0, 3) };
+  const onePhoto = { ...sample, pixels: sample.pixels.map((pixel, i) => i % width >= 35 ? 0xece6dd : pixel) };
+  assert.deepEqual(readCompactSheet(single, onePhoto)?.map(({ patch }) => patch),
+    [{ code: "39", brand: "Nike", variant: "01", availableSizes: [40] }]);
+
+  const logoOnly = { ...branded, tokens: [t("NIKE", 250, 420, 50), ...input.tokens.slice(1)] };
+  assert.equal(hasCompactLabels(logoOnly), false);
 });
 
 test("separates tall product photos close to their recuadros and reads multiline measurements", () => {

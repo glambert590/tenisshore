@@ -158,7 +158,7 @@ export async function pickAndImportImages(
       const explicitCode = normalized.match(/\bCODIGO\s*[:#-]?\s*([\w]+(?:[.,][\w]+)*)(?=\s|$)/i);
       const prices = cardPrices(normalized);
       const price = prices.length && prices.every((n) => n === prices[0]) ? prices[0] : undefined;
-      const multiple = kind === "card" && (hasMultipleCardHeadings(ocr) || hasCompactLabels(ocr));
+      const multiple = kind === "card" && (hasMultipleCardHeadings(ocr) || hasCompactLabels(ocr, labels));
       if (multiple && ports.saveIndependentCards) {
         try {
           const result = await ports.saveIndependentCards(imageUri, ocr, labels, diagnostics);
