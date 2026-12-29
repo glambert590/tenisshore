@@ -122,3 +122,42 @@ test("rechecks known-brand drafts with learned OCR zones and saves the completed
     AppState.currentState = state;
   }
 });
+
+test("uses the brand read from the original split sheet without starting visual inference", async () => {
+  const os = Platform.OS;
+  const state = AppState.currentState;
+  Object.assign(Platform, { OS: "android" });
+  AppState.currentState = "active";
+  jest.useFakeTimers();
+  mockBrandEmbedding.mockClear();
+  const draft: ImportDraft = {
+    id: "nike-80-01", imageUri: "file:///catalog/80.jpg", kind: "card", reviewed: false, splitProduct: true,
+    ocr: { width: 810, height: 1080, elapsedMs: 20, tokens: [
+      { text: "CÓDIGO 80", x: 332, y: 15, width: 133, height: 26 },
+      { text: "NIKE", x: 189, y: 380, width: 92, height: 29 },
+      { text: "01-36", x: 429, y: 718, width: 70, height: 20 },
+    ] },
+    columns: [], rows: [], cells: [],
+    patch: { code: "80", variant: "01", priceCents: 3000, availableSizes: [36], photoPath: "photos/80-01.jpg" },
+  };
+  const store = {
+    listDrafts: async () => [draft],
+    listCardLabels: async () => [],
+    listOcrFormats: async () => [],
+    list: jest.fn(async () => []),
+    saveCompleteCard: jest.fn(async (..._args: unknown[]) => "created"),
+  };
+  try {
+    scheduleBrandReview(store as unknown as CatalogRepository);
+    await jest.runAllTimersAsync();
+    expect(store.saveCompleteCard).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "80", variant: "01", brand: "Nike" }),
+      expect.any(Function), draft, expect.any(Function));
+    expect(store.list).not.toHaveBeenCalled();
+    expect(mockBrandEmbedding).not.toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+    Object.assign(Platform, { OS: os });
+    AppState.currentState = state;
+  }
+});
