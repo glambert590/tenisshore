@@ -40,8 +40,8 @@ test("rechecks only missing brands, yields to review, and saves completed cards"
     listCardLabels: async () => [],
     listOcrFormats: async () => [],
     list: async () => [
-      { brand: "Nike", photoPath: "photos/nike.jpg", brandReference: { brand: "Nike", photoPath: "photos/nike.jpg" } },
-      { brand: "Adidas", photoPath: "photos/adidas.jpg", brandReference: { brand: "Adidas", photoPath: "photos/adidas.jpg" } },
+      { code: "39", brand: "Nike", photoPath: "photos/nike.jpg", brandReference: { brand: "Nike", photoPath: "photos/nike.jpg" } },
+      { code: "51", brand: "Adidas", photoPath: "photos/adidas.jpg", brandReference: { brand: "Adidas", photoPath: "photos/adidas.jpg" } },
     ],
     saveCompleteCard: jest.fn(async (..._args: unknown[]) => { drafts.splice(drafts.indexOf(draft), 1); return "created"; }),
     replaceDraftIfUnchanged: jest.fn(async (previous: ImportDraft, next: ImportDraft) => {
