@@ -34,35 +34,35 @@ function similarity(a: readonly number[], b: readonly number[]): number {
 
 export function reliableBrand(vector: readonly number[], references: readonly VisualBrandReference[]): string | undefined {
   if (vector.length !== 1280) return;
-  const evidence = new Map<string, { score: number; reference: VisualBrandReference }[]>();
+  const evidence = new Map<string, number>();
   for (const reference of references) {
     if (reference.vector.length !== vector.length) continue;
     const score = similarity(vector, reference.vector);
     if (!Number.isFinite(score)) continue;
-    const matches = evidence.get(reference.brand) ?? [];
-    matches.push({ score, reference });
-    evidence.set(reference.brand, matches);
+    evidence.set(reference.brand, Math.max(score, evidence.get(reference.brand) ?? -Infinity));
   }
 
-  const ranked = [...evidence].map(([brand, matches]) => {
-    matches.sort((a, b) => b.score - a.score);
-    const first = matches[0];
-    const second = first.reference.family && matches.find((match) =>
-      match.reference.family && match.reference.family !== first.reference.family &&
-      similarity(first.reference.vector, match.reference.vector) < 0.995);
-    return { brand, first: first.score, second: second ? second.score : undefined };
-  }).sort((a, b) => b.first - a.first);
-  const [best, runnerUp] = ranked;
+  const [best, runnerUp] = [...evidence].sort((a, b) => b[1] - a[1]);
   if (!best) return;
-  if (!runnerUp) return best.first >= 0.99 ? best.brand : undefined;
-  const gap = best.first - runnerUp.first;
-  if (best.first >= 0.93 && gap >= 0.08) return best.brand;
+  if (!runnerUp) return best[1] >= 0.99 ? best[0] : undefined;
+  if (best[1] >= 0.88 && best[1] - runnerUp[1] >= 0.04) return best[0];
+}
 
-  // A weaker nearest match needs corroboration from a different confirmed model.
-  if (best.second !== undefined && best.second >= 0.89 && gap >= 0.04 &&
-      (best.first + best.second - runnerUp.first - (runnerUp.second ?? runnerUp.first)) / 2 >= 0.05) {
-    return best.brand;
+export function splitBrandContext(drafts: readonly ImportDraft[]): ReadonlyMap<string, string> {
+  const brandsByOriginal = new Map<string, Map<string, string>>();
+  for (const draft of drafts) {
+    const brand = draft.patch.brand?.trim();
+    if (draft.kind !== "card" || !draft.splitProduct || !brand) continue;
+    const brands = brandsByOriginal.get(draft.imageUri) ?? new Map<string, string>();
+    brands.set(brand.toLowerCase(), brand);
+    brandsByOriginal.set(draft.imageUri, brands);
   }
+  const context = new Map<string, string>();
+  for (const [uri, brands] of brandsByOriginal) {
+    const [brand] = brands.values();
+    if (brands.size === 1) context.set(uri, brand);
+  }
+  return context;
 }
 
 export function completeBrandReview(draft: ImportDraft, brand: string) {

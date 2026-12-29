@@ -32,8 +32,11 @@ test("rechecks only missing brands, yields to review, and saves completed cards"
     patch: { code: "41", variant: "02", priceCents: 3000, availableSizes: [40], photoPath: "photos/full.jpg" },
     splitProduct: true,
   };
-  const incomplete = { ...draft, id: "incomplete", patch: { ...draft.patch, code: "42", priceCents: undefined } };
-  const printed = { ...draft, id: "printed", patch: { ...draft.patch, brand: "Adidas", photoPath: "photos/printed.jpg" } };
+  const incomplete = {
+    ...draft, id: "incomplete", imageUri: "file:///catalog/printed.jpg",
+    patch: { ...draft.patch, code: "42", priceCents: undefined, photoPath: "photos/sibling.jpg" },
+  };
+  const printed = { ...draft, id: "printed", imageUri: "file:///catalog/printed.jpg", patch: { ...draft.patch, brand: "Adidas", photoPath: "photos/printed.jpg" } };
   const drafts = [draft, incomplete, printed];
   const store = {
     listDrafts: async () => drafts,
@@ -62,8 +65,8 @@ test("rechecks only missing brands, yields to review, and saves completed cards"
     await jest.runAllTimersAsync();
     expect(store.saveCompleteCard).not.toHaveBeenCalled();
     expect(store.replaceDraftIfUnchanged).toHaveBeenCalledWith(incomplete,
-      expect.objectContaining({ patch: { ...incomplete.patch, brand: "Nike" } }));
-    expect(mockBrandEmbedding).not.toHaveBeenCalledWith("file:///catalog/photos/printed.jpg", null);
+      expect.objectContaining({ patch: { ...incomplete.patch, brand: "Adidas" } }));
+    expect(mockBrandEmbedding).not.toHaveBeenCalled();
     protectBrandReviewDraft(repo, null);
     await jest.runAllTimersAsync();
     expect(store.saveCompleteCard).toHaveBeenCalledWith(

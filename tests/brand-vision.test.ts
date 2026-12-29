@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { reliableBrand } from "../src/domain/brandVision.ts";
+import { reliableBrand, splitBrandContext } from "../src/domain/brandVision.ts";
+import type { ImportDraft } from "../src/domain/types.ts";
 
 const vector = (x: number, y: number) => [x, y, ...Array<number>(1278).fill(0)];
 
@@ -11,18 +12,21 @@ test("a single confirmed brand can match a nearly identical photo and rejects we
   assert.equal(reliableBrand(vector(1, 0), [...references, { brand: "Adidas", vector: vector(1, 0) }]), undefined);
 });
 
-test("two different confirmed models can corroborate a match without lowering the closest-photo rule", () => {
-  const withScore = (score: number, position: number) => {
-    const result = vector(score, 0);
-    result[position] = Math.sqrt(1 - score ** 2);
-    return result;
-  };
-  const closest = { brand: "Nike", family: "39", vector: withScore(0.92, 1) };
-  const corroborates = { brand: "Nike", family: "41", vector: withScore(0.90, 2) };
-  const competitor = { brand: "Adidas", family: "51", vector: withScore(0.84, 3) };
+test("a visual match requires both the minimum score and a lead over the next brand", () => {
   const query = vector(1, 0);
-  assert.equal(reliableBrand(query, [closest, corroborates, competitor]), "Nike");
-  assert.equal(reliableBrand(query, [closest, { ...corroborates, family: "39" }, competitor]), undefined);
-  assert.equal(reliableBrand(query, [closest, { ...closest, family: "41" }, competitor]), undefined);
-  assert.equal(reliableBrand(query, [closest, corroborates, { ...competitor, vector: withScore(0.90, 3) }]), undefined);
+  const reference = (brand: string, score: number) => ({ brand, vector: vector(score, Math.sqrt(1 - score ** 2)) });
+  assert.equal(reliableBrand(query, [reference("Nike", 0.89), reference("Adidas", 0.84)]), "Nike");
+  assert.equal(reliableBrand(query, [reference("Nike", 0.87), reference("Adidas", 0.79)]), undefined);
+  assert.equal(reliableBrand(query, [reference("Nike", 0.89), reference("Adidas", 0.86)]), undefined);
+});
+
+test("split context is limited to the same original and requires agreement", () => {
+  const split = (imageUri: string, brand: string, splitProduct = true) =>
+    ({ kind: "card", imageUri, splitProduct, patch: { brand } }) as ImportDraft;
+  const context = splitBrandContext([
+    split("original", "Nike"), split("original", "nike"), split("original", ""),
+    split("conflict", "Nike"), split("conflict", "Adidas"), split("single", "Nike", false),
+  ]);
+  assert.equal(context.size, 1);
+  assert.equal(context.get("original")?.toLowerCase(), "nike");
 });

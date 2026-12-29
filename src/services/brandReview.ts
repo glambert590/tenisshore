@@ -1,7 +1,7 @@
 import { AppState, Platform } from "react-native";
 import { nativeApi } from "../../modules/tenisshore-native";
 import type { CatalogRepository } from "../data/repository";
-import { canReadMissingBrand, completeBrandReview, reliableBrand, supportedVisualBrand, type VisualBrandReference } from "../domain/brandVision";
+import { canReadMissingBrand, completeBrandReview, reliableBrand, splitBrandContext, supportedVisualBrand, type VisualBrandReference } from "../domain/brandVision";
 import { agreesWithVisibleSizes, cropOcrTokens, planOcrFormatRetries, readOcrFormatZone } from "../domain/ocrFormats";
 import { readOcrBrand } from "../domain/importBatch";
 import { readCardLabel } from "../domain/cardLabels";
@@ -92,6 +92,7 @@ class BrandReviewQueue {
     const encode = native.brandEmbedding;
     // Read a single snapshot so new training examples queued during a pass take effect in the next one.
     const drafts = await this.repo.listDrafts();
+    const splitBrands = splitBrandContext(drafts);
     const labels = await this.repo.listCardLabels();
     const formats = await this.repo.listOcrFormats();
     const pending = drafts.map((draft) => ({ draft, retries: planOcrFormatRetries(draft, formats, labels) }))
@@ -195,6 +196,9 @@ class BrandReviewQueue {
           let brand = header ?? readOcrBrand(updated.ocr);
           if (brand) {
             logDiagnostic("brandReview.ocr", { code: updated.patch.code, brand });
+          } else if (updated.splitProduct && splitBrands.has(updated.imageUri)) {
+            brand = splitBrands.get(updated.imageUri);
+            logDiagnostic("brandReview.sharedSource", { code: updated.patch.code, brand });
           } else if (encode) {
             references ??= await loadReferences();
             if (references.length && !this.requested && this.available() && this.protectedId !== draft.id) {
