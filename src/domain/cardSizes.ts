@@ -3,9 +3,13 @@ import type { OcrResult } from "./types.ts";
 
 const number = String.raw`\d{1,3}(?:[.,]5(?!\d))?`;
 
+function normalizeSizeSeparators(value: string): string {
+  return value.replace(/(?<=\d)\s+y\s+(?=\d)/gi, " ");
+}
+
 export function parseSizeList(value: string): number[] | undefined {
   const item = new RegExp(`^(${number})(?:(?:\\s*[-–—]\\s*|\\s+al\\s+)(${number}))?(?=$|[\\s,;])`, "i");
-  let rest = value.trim();
+  let rest = normalizeSizeSeparators(value).trim();
   const sizes = new Set<number>();
   while (rest) {
     const match = rest.match(item);
@@ -30,7 +34,7 @@ export function readCardMeasurements(ocr: OcrResult, sharedCm = false): { availa
   const cm = sharedCm || /\bCM\s*$/i.test(text) ||
     /\bTALLAS?\s+EN\s+CM\b/i.test(ocr.tokens.map((token) => token.text).join(" "));
   if (cm) {
-    const values = text.replace(/\bCM\s*$/i, "").trim().split(/[\s;]+/);
+    const values = normalizeSizeSeparators(text).replace(/\bCM\s*$/i, "").trim().split(/[\s;]+/);
     if (values.some((value) => !/^\d+(?:[.,]\d{1,2})?$/.test(value))) return;
     const availableSizes = [...new Set(values.map((value) => Number(value.replace(",", "."))))].sort((a, b) => a - b);
     if (availableSizes.some((value) => value <= 0 || value > 40)) return;
