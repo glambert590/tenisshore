@@ -426,3 +426,19 @@ test("uses a current price when the old price is explicitly marked ANTES", async
   };
   assert.equal((await pickAndImportImages("card", ports)).created, 1);
 });
+
+test("recovers old pending sizes separated by Y without treating them as a range", () => {
+  const tokens = [
+    { text: "CÓDIGO 47", x: 100, y: 800, width: 130, height: 20 },
+    { text: "TALLA", x: 100, y: 860, width: 80, height: 20 },
+    { text: "35", x: 200, y: 860, width: 24, height: 20 },
+    { text: "Y", x: 245, y: 860, width: 16, height: 20 },
+    { text: "37", x: 281, y: 860, width: 24, height: 20 },
+  ];
+  const draft = {
+    id: "47", kind: "card" as const, imageUri: "file:///47.jpg", reviewed: false,
+    ocr: { width: 960, height: 1280, elapsedMs: 1, tokens },
+    columns: [], rows: [], cells: [], patch: { code: "47", brand: "New Balance", priceCents: 3300 },
+  };
+  assert.deepEqual(recoverDraftMeasurements(draft).patch.availableSizes, [35, 37]);
+});

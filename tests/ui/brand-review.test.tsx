@@ -32,16 +32,19 @@ test("rechecks only missing brands, yields to review, and saves completed cards"
     patch: { code: "41", variant: "02", priceCents: 3000, availableSizes: [40], photoPath: "photos/full.jpg" },
     splitProduct: true,
   };
-  const incomplete = { ...draft, id: "incomplete", patch: { ...draft.patch, code: "42", priceCents: undefined } };
-  const printed = { ...draft, id: "printed", patch: { ...draft.patch, brand: "Adidas", photoPath: "photos/printed.jpg" } };
+  const incomplete = {
+    ...draft, id: "incomplete", imageUri: "file:///catalog/printed.jpg",
+    patch: { ...draft.patch, code: "42", priceCents: undefined, photoPath: "photos/sibling.jpg" },
+  };
+  const printed = { ...draft, id: "printed", imageUri: "file:///catalog/printed.jpg", patch: { ...draft.patch, brand: "Adidas", photoPath: "photos/printed.jpg" } };
   const drafts = [draft, incomplete, printed];
   const store = {
     listDrafts: async () => drafts,
     listCardLabels: async () => [],
     listOcrFormats: async () => [],
     list: async () => [
-      { brand: "Nike", photoPath: "photos/nike.jpg", brandReference: { brand: "Nike", photoPath: "photos/nike.jpg" } },
-      { brand: "Adidas", photoPath: "photos/adidas.jpg", brandReference: { brand: "Adidas", photoPath: "photos/adidas.jpg" } },
+      { code: "39", brand: "Nike", photoPath: "photos/nike.jpg", brandReference: { brand: "Nike", photoPath: "photos/nike.jpg" } },
+      { code: "51", brand: "Adidas", photoPath: "photos/adidas.jpg", brandReference: { brand: "Adidas", photoPath: "photos/adidas.jpg" } },
     ],
     saveCompleteCard: jest.fn(async (..._args: unknown[]) => { drafts.splice(drafts.indexOf(draft), 1); return "created"; }),
     replaceDraftIfUnchanged: jest.fn(async (previous: ImportDraft, next: ImportDraft) => {
@@ -62,8 +65,8 @@ test("rechecks only missing brands, yields to review, and saves completed cards"
     await jest.runAllTimersAsync();
     expect(store.saveCompleteCard).not.toHaveBeenCalled();
     expect(store.replaceDraftIfUnchanged).toHaveBeenCalledWith(incomplete,
-      expect.objectContaining({ patch: { ...incomplete.patch, brand: "Nike" } }));
-    expect(mockBrandEmbedding).not.toHaveBeenCalledWith("file:///catalog/photos/printed.jpg", null);
+      expect.objectContaining({ patch: { ...incomplete.patch, brand: "Adidas" } }));
+    expect(mockBrandEmbedding).not.toHaveBeenCalled();
     protectBrandReviewDraft(repo, null);
     await jest.runAllTimersAsync();
     expect(store.saveCompleteCard).toHaveBeenCalledWith(
@@ -113,6 +116,45 @@ test("rechecks known-brand drafts with learned OCR zones and saves the completed
     await jest.runAllTimersAsync();
     expect(store.saveCompleteCard).toHaveBeenCalledWith(
       expect.objectContaining({ code: "51", brand: "Adidas", availableSizes: [42, 44.5], priceCents: 3500 }),
+      expect.any(Function), draft, expect.any(Function));
+    expect(store.list).not.toHaveBeenCalled();
+    expect(mockBrandEmbedding).not.toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+    Object.assign(Platform, { OS: os });
+    AppState.currentState = state;
+  }
+});
+
+test("uses the brand read from the original split sheet without starting visual inference", async () => {
+  const os = Platform.OS;
+  const state = AppState.currentState;
+  Object.assign(Platform, { OS: "android" });
+  AppState.currentState = "active";
+  jest.useFakeTimers();
+  mockBrandEmbedding.mockClear();
+  const draft: ImportDraft = {
+    id: "nike-80-01", imageUri: "file:///catalog/80.jpg", kind: "card", reviewed: false, splitProduct: true,
+    ocr: { width: 810, height: 1080, elapsedMs: 20, tokens: [
+      { text: "CÓDIGO 80", x: 332, y: 15, width: 133, height: 26 },
+      { text: "NIKE", x: 189, y: 380, width: 92, height: 29 },
+      { text: "01-36", x: 429, y: 718, width: 70, height: 20 },
+    ] },
+    columns: [], rows: [], cells: [],
+    patch: { code: "80", variant: "01", priceCents: 3000, availableSizes: [36], photoPath: "photos/80-01.jpg" },
+  };
+  const store = {
+    listDrafts: async () => [draft],
+    listCardLabels: async () => [],
+    listOcrFormats: async () => [],
+    list: jest.fn(async () => []),
+    saveCompleteCard: jest.fn(async (..._args: unknown[]) => "created"),
+  };
+  try {
+    scheduleBrandReview(store as unknown as CatalogRepository);
+    await jest.runAllTimersAsync();
+    expect(store.saveCompleteCard).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "80", variant: "01", brand: "Nike" }),
       expect.any(Function), draft, expect.any(Function));
     expect(store.list).not.toHaveBeenCalled();
     expect(mockBrandEmbedding).not.toHaveBeenCalled();

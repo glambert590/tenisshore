@@ -48,6 +48,10 @@ export function suggestBrand(
   return candidates.size === 1 ? candidates.values().next().value : undefined;
 }
 
+export function readOcrBrand(ocr: OcrResult): string | undefined {
+  return suggestBrand(ocr.tokens.map(({ text }) => text).join(" "), []);
+}
+
 export type PhotoSignature = { aspect: number; pixels: number[] };
 
 export function samePhoto(a: PhotoSignature, b: PhotoSignature): boolean {

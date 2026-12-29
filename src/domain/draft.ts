@@ -43,7 +43,8 @@ export function recoverDraftMeasurements(draft: ImportDraft): ImportDraft {
   if (draft.kind !== "card" || draft.splitProduct || draft.reviewed || draft.sizeText !== undefined ||
       draft.patch.availableSizes !== undefined || hasMultipleCardHeadings(draft.ocr)) return draft;
   const measurements = readCardMeasurements(draft.ocr);
-  if (measurements?.sizeUnit !== "cm") return draft;
+  if (!measurements || (!measurements.sizeUnit &&
+      (!draft.patch.code || !draft.patch.brand || measurements.availableSizes.some((size) => size < 15 || size > 60)))) return draft;
   return { ...draft, patch: { ...draft.patch, ...measurements } };
 }
 

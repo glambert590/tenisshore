@@ -1,8 +1,9 @@
 import { AppState, Platform } from "react-native";
 import { nativeApi } from "../../modules/tenisshore-native";
 import type { CatalogRepository } from "../data/repository";
-import { canReadMissingBrand, completeBrandReview, reliableBrand, supportedVisualBrand } from "../domain/brandVision";
+import { canReadMissingBrand, completeBrandReview, reliableBrand, splitBrandContext, supportedVisualBrand, type VisualBrandReference } from "../domain/brandVision";
 import { agreesWithVisibleSizes, cropOcrTokens, planOcrFormatRetries, readOcrFormatZone } from "../domain/ocrFormats";
+import { readOcrBrand } from "../domain/importBatch";
 import { readCardLabel } from "../domain/cardLabels";
 import type { ImportDraft, OcrResult, SavedPhoto } from "../domain/types";
 import { logAppError, logDiagnostic } from "./appDiagnostics";
@@ -91,39 +92,68 @@ class BrandReviewQueue {
     const encode = native.brandEmbedding;
     // Read a single snapshot so new training examples queued during a pass take effect in the next one.
     const drafts = await this.repo.listDrafts();
+    const splitBrands = splitBrandContext(drafts);
     const labels = await this.repo.listCardLabels();
     const formats = await this.repo.listOcrFormats();
     const pending = drafts.map((draft) => ({ draft, retries: planOcrFormatRetries(draft, formats, labels) }))
       .filter(({ draft, retries }) => retries.length || canReadMissingBrand(draft, labels));
+    const missingBrand = drafts.filter((draft) => draft.kind === "card" && !draft.patch.brand?.trim()).length;
+    const eligible = pending.filter(({ draft }) => canReadMissingBrand(draft, labels)).length;
+    if (missingBrand) logDiagnostic("brandReview.start", { missingBrand, eligible, modelAvailable: Boolean(encode) });
     if (!pending.length) return;
-    const products = encode && pending.some(({ draft }) => canReadMissingBrand(draft, labels)) ? await this.repo.list() : [];
-    const photos = new Map<string, Set<string>>();
-    for (const product of [...products].sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))) {
-      const reference = product.brandReference;
-      const brand = product.brand && supportedVisualBrand(product.brand);
-      if (!brand || !reference || reference.brand !== product.brand || reference.photoPath !== product.photoPath) continue;
-      const paths = photos.get(brand) ?? new Set<string>();
-      if (paths.size >= 16) continue;
-      paths.add(reference.photoPath);
-      photos.set(brand, paths);
-    }
-    const references: { brand: string; vector: number[] }[] = [];
-    if (encode && photos.size >= 2) {
-      for (const [brand, paths] of photos) {
-        for (const path of paths) {
-          if (this.requested) return;
-          if (!this.available()) { this.requested = true; return; }
-          try {
-            const vector = await this.embedding(photoUri(path)!, null, encode);
-            if (vector) references.push({ brand, vector });
-          } catch (error) {
-            logAppError("brandReview.reference", error);
+    let references: VisualBrandReference[] | undefined;
+    const loadReferences = async () => {
+      const products = await this.repo.list();
+      const candidates = new Map<string, Map<string, string>>();
+      for (const product of [...products].sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))) {
+        const reference = product.brandReference;
+        const brand = product.brand && supportedVisualBrand(product.brand);
+        if (!brand || !reference || reference.brand !== product.brand || reference.photoPath !== product.photoPath) continue;
+        const paths = candidates.get(brand) ?? new Map<string, string>();
+        if (!paths.has(reference.photoPath)) paths.set(reference.photoPath, product.code.split(".")[0]);
+        candidates.set(brand, paths);
+      }
+      const photos = new Map<string, Map<string, string>>();
+      for (const [brand, paths] of candidates) {
+        const chosen = new Map<string, string>();
+        const families = new Set<string>();
+        for (const [path, family] of paths) {
+          if (families.size >= 20) break;
+          if (families.has(family)) continue;
+          families.add(family);
+          chosen.set(path, family);
+        }
+        for (const [path, family] of paths) {
+          if (chosen.size >= 24) break;
+          chosen.set(path, family);
+        }
+        photos.set(brand, chosen);
+      }
+      const references: VisualBrandReference[] = [];
+      if (encode && photos.size) {
+        for (const [brand, paths] of photos) {
+          for (const [path, family] of paths) {
+            if (this.requested) return [];
+            if (!this.available()) { this.requested = true; return []; }
+            try {
+              const vector = await this.embedding(photoUri(path)!, null, encode);
+              if (vector) references.push({ brand, family, vector });
+            } catch (error) {
+              logAppError("brandReview.reference", error);
+            }
+            await new Promise<void>((resolve) => setTimeout(resolve, 30));
           }
-          await new Promise<void>((resolve) => setTimeout(resolve, 30));
         }
       }
-    }
-    const usableReferences = new Set(references.map(({ brand }) => brand)).size >= 2;
+      if (eligible) logDiagnostic("brandReview.references", {
+        confirmedBrands: photos.size,
+        confirmedPhotos: [...photos.values()].reduce((total, paths) => total + paths.size, 0),
+        usablePhotos: references.length,
+        models: new Set(references.map(({ brand, family }) => JSON.stringify([brand, family]))).size,
+      });
+      return references;
+    };
+    let inferred = 0, accepted = 0, failed = 0;
     for (const { draft, retries } of pending) {
       if (this.requested) return;
       if (!this.available()) { this.requested = true; return; }
@@ -162,12 +192,26 @@ class BrandReviewQueue {
         if (!this.available()) { this.requested = true; return; }
         if (this.protectedId === draft.id) { this.skipped.add(draft.id); continue; }
         if (canReadMissingBrand(updated, labels)) {
-          let brand = !updated.splitProduct ? readCardLabel(updated.ocr, labels)?.brand : undefined;
-          if (!brand && encode && usableReferences) {
-            const uri = updated.patch.photoPath ? photoUri(updated.patch.photoPath)! : updated.imageUri;
-            const vector = await this.embedding(uri, updated.patch.photoPath ? null : async () =>
-              await detectCardBottom(uri, updated.ocr) ?? null, encode);
-            if (vector) brand = reliableBrand(vector, references);
+          const header = !updated.splitProduct ? readCardLabel(updated.ocr, labels)?.brand : undefined;
+          let brand = header ?? readOcrBrand(updated.ocr);
+          if (brand) {
+            logDiagnostic("brandReview.ocr", { code: updated.patch.code, brand });
+          } else if (updated.splitProduct && splitBrands.has(updated.imageUri)) {
+            brand = splitBrands.get(updated.imageUri);
+            logDiagnostic("brandReview.sharedSource", { code: updated.patch.code, brand });
+          } else if (encode) {
+            references ??= await loadReferences();
+            if (references.length && !this.requested && this.available() && this.protectedId !== draft.id) {
+              const uri = updated.patch.photoPath ? photoUri(updated.patch.photoPath)! : updated.imageUri;
+              const vector = await this.embedding(uri, updated.patch.photoPath ? null : async () =>
+                await detectCardBottom(uri, updated.ocr) ?? null, encode);
+              if (vector) {
+                inferred++;
+                brand = reliableBrand(vector, references);
+                if (brand) accepted++;
+                logDiagnostic("brandReview.match", { code: updated.patch.code, outcome: brand ? "accepted" : "belowThreshold" });
+              }
+            }
           }
           if (brand) updated = { ...updated, patch: { ...updated.patch, brand } };
         }
@@ -176,10 +220,12 @@ class BrandReviewQueue {
         if (this.protectedId === draft.id) { this.skipped.add(draft.id); continue; }
         if (updated !== draft) await this.apply(draft, updated);
       } catch (error) {
+        failed++;
         logAppError("brandReview.card", error);
       }
       await new Promise<void>((resolve) => setTimeout(resolve, 80));
     }
+    if (eligible) logDiagnostic("brandReview.finish", { inferred, accepted, failed });
   }
 
   private async embedding(

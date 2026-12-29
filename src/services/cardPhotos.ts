@@ -5,7 +5,7 @@ import { completeSplitCard, findColumnPhotoBounds, readProductColumns } from "..
 import { findPriceBadges, hasCompetingPrices, readCompactLabel, readCompactSheet, sharedFooterPrice } from "../domain/compactCards";
 import { readGridCards } from "../domain/gridCards";
 import type { CardLabel } from "../domain/cardLabels";
-import { samePhoto } from "../domain/importBatch";
+import { readOcrBrand, samePhoto } from "../domain/importBatch";
 import { importError } from "../domain/importDiagnostics";
 import { productKey } from "../domain/catalog";
 import type { CompleteCard, ImportDiagnosticEvent, ImportDraft, OcrResult, SavedPhoto } from "../domain/types";
@@ -133,6 +133,12 @@ export async function saveIndependentCards(
   if (!regions?.length) {
     diagnostics.push({ stage: "separation", outcome: "unresolved", detail: "No se pudieron asociar las fotos con sus recuadros o subcódigos." });
     return;
+  }
+  const printedBrand = readOcrBrand(ocr);
+  if (printedBrand && regions.every(({ patch }) => !patch.brand || patch.brand === printedBrand)) {
+    for (const { patch } of regions) {
+      if (!patch.brand && patch.sizeUnit !== "cm") patch.brand = printedBrand;
+    }
   }
   diagnostics.push({ stage: "separation", outcome: "ok", detail: `${regions.length} recortes.` });
   if (regions.every(({ patch }) => patch.priceCents == null) && !hasCompetingPrices(ocr)) {
